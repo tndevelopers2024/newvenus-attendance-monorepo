@@ -3,11 +3,11 @@
 // check in / check out automatically. The phone's device token stays in this browser.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
-import { CheckCircle2, Clock, Camera, MapPin } from 'lucide-react';
+import { CheckCircle2, Clock, Camera, LogIn, LogOut, MapPin } from 'lucide-react';
 import {
     attendanceError, attendanceScanApi, deviceTokenStore, formatTime,
 } from '../../services/attendanceApi';
-import { Chip, PresencePill } from '../admin/attendance/AttendancePills';
+import { Chip } from '../admin/attendance/AttendancePills';
 
 function detectDeviceLabel() {
     const ua = navigator.userAgent || '';
@@ -80,6 +80,13 @@ const Notice = ({ tone = 'red', children }) => (
     <div className={`rounded-xl border text-sm px-4 py-3 ${tone === 'red' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`} role="alert">
         {children}
     </div>
+);
+
+// Distance from the clinic, always in red bold so it is easy to see.
+const Meters = ({ value, big = false }) => (
+    typeof value === 'number' ? (
+        <span className={`font-bold text-red-600 tabular-nums ${big ? 'text-2xl' : 'text-sm'}`}>{value} m</span>
+    ) : null
 );
 
 const StaffScan = () => {
@@ -278,13 +285,14 @@ const StaffScan = () => {
 
                 {!busy && scanResult?.kind === 'success' && (
                     <Card className="text-center">
-                        <CheckCircle2 className="w-14 h-14 text-emerald-500 mx-auto" />
-                        <div className="mt-3"><Chip tone={scanResult.recorded.eventType === 'check_in' ? 'green' : 'blue'}>{scanResult.recorded.eventType === 'check_in' ? 'Checked in' : 'Checked out'}</Chip></div>
-                        <h1 className="text-xl font-bold text-ink mt-3">{scanResult.staff?.fullName || status?.staff?.fullName}</h1>
-                        <p className="text-3xl font-bold text-secondary-900 tabular-nums mt-1">{formatTime(scanResult.recorded.recordedAt)}</p>
-                        <div className="mt-3"><PresencePill method={scanResult.recorded.presenceMethod} distanceMeters={scanResult.recorded.distanceMeters} /></div>
-                        <p className="text-xs text-muted mt-4">Scan the live QR again for your next check in or check out.</p>
-                        <button type="button" className="ui-btn-outline mt-4" onClick={() => setScanResult(null)}>Done</button>
+                        <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
+                        <h1 className="text-2xl font-bold text-ink mt-2">{scanResult.recorded.eventType === 'check_in' ? 'Checked in' : 'Checked out'}</h1>
+                        <p className="text-sm text-muted">{scanResult.staff?.fullName || status?.staff?.fullName}</p>
+                        <p className="text-4xl font-bold text-secondary-900 tabular-nums mt-3">{formatTime(scanResult.recorded.recordedAt)}</p>
+                        {typeof scanResult.recorded.distanceMeters === 'number' && (
+                            <p className="mt-3 text-sm text-muted"><Meters value={scanResult.recorded.distanceMeters} big /> from clinic</p>
+                        )}
+                        <button type="button" className="ui-btn-outline w-full mt-5" onClick={() => setScanResult(null)}>Done</button>
                     </Card>
                 )}
 
@@ -336,49 +344,42 @@ const StaffScan = () => {
 
                 {showMain && state === 'approved' && scanResult?.kind !== 'expired' && status?.staff && (
                     <Card>
-                        <div className="flex items-center justify-between">
-                            <Chip tone="green">Phone approved</Chip>
-                            <span className="font-mono text-xs text-muted">{status.device.pairingCode}</span>
-                        </div>
-                        <h1 className="text-lg font-bold text-ink mt-3">{status.staff.fullName}</h1>
+                        <h1 className="text-xl font-bold text-ink">{status.staff.fullName}</h1>
                         <p className="text-sm text-muted">{status.staff.employeeCode} · {status.staff.department}</p>
-                        <p className="text-sm text-ink mt-3">Scan the live QR at reception. The first scan checks you in, the next scan checks you out.</p>
-
-                        <div className="flex items-start gap-2 rounded-xl px-3 py-2.5 mt-4 text-sm bg-slate-100 text-muted">
-                            <MapPin className="w-4 h-4 mt-0.5" />
-                            <span>
-                                {`Allow location when asked. You must be within ${status.presence?.radiusMeters} m of ${status.presence?.clinicName} when you scan.`}
-                            </span>
-                        </div>
 
                         {scanResult?.kind === 'error' && <div className="mt-4"><Notice>{scanResult.message}</Notice></div>}
 
                         {isSecure && (!cameraOpen ? (
-                            <button type="button" className="ui-btn-primary w-full h-11! mt-4" onClick={startCamera}><Camera className="w-4 h-4" /> Scan QR with camera</button>
+                            <button type="button" className="ui-btn-primary w-full h-14! text-base! mt-5" onClick={startCamera}><Camera className="w-5 h-5" /> Scan QR</button>
                         ) : (
-                            <div className="mt-4 space-y-2">
+                            <div className="mt-5 space-y-2">
                                 <video ref={videoRef} playsInline muted className="w-full rounded-xl bg-black aspect-square object-cover" />
                                 <canvas ref={canvasRef} className="hidden" />
                                 <button type="button" className="ui-btn-outline w-full" onClick={stopCamera}>Close camera</button>
                             </div>
                         ))}
+                        {status.presence?.radiusMeters && (
+                            <p className="flex items-center justify-center gap-1 text-xs text-muted mt-2">
+                                <MapPin className="w-3.5 h-3.5" /> Allow location. Be within {status.presence.radiusMeters} m of the clinic.
+                            </p>
+                        )}
 
-                        <div className="mt-6">
-                            <h2 className="text-sm font-bold text-ink mb-2">Today</h2>
-                            <ul className="divide-y divide-line rounded-xl border border-line">
-                                {(status.today?.events ?? []).length === 0 ? (
-                                    <li className="text-sm text-muted p-3">No scans yet today.</li>
-                                ) : [...status.today.events].reverse().map((ev) => (
-                                    <li key={ev.id} className="flex items-center justify-between p-3 text-sm">
-                                        <span className="flex items-center gap-2">
-                                            {ev.eventType === 'check_in' ? 'Checked in' : 'Checked out'}
-                                            <PresencePill method={ev.presenceMethod} distanceMeters={ev.distanceMeters} />
-                                        </span>
-                                        <span className="tabular-nums font-semibold">{formatTime(ev.recordedAt)}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
+                        <ul className="mt-6 divide-y divide-line">
+                            {(status.today?.events ?? []).length === 0 ? (
+                                <li className="text-sm text-muted py-2 text-center">No scans today</li>
+                            ) : [...status.today.events].reverse().map((ev) => (
+                                <li key={ev.id} className="flex items-center justify-between py-2.5 text-sm">
+                                    <span className="flex items-center gap-2 text-ink">
+                                        {ev.eventType === 'check_in'
+                                            ? <LogIn className="w-4 h-4 text-emerald-600" />
+                                            : <LogOut className="w-4 h-4 text-sky-600" />}
+                                        <span className="font-semibold tabular-nums">{formatTime(ev.recordedAt)}</span>
+                                        <span className="text-muted">{ev.eventType === 'check_in' ? 'In' : 'Out'}</span>
+                                    </span>
+                                    <Meters value={ev.distanceMeters} />
+                                </li>
+                            ))}
+                        </ul>
                     </Card>
                 )}
 

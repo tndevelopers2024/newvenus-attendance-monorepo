@@ -1,5 +1,5 @@
 // Staff Attendance tab (QR check-in). Lives inside the CRM's DashboardLayout and uses the CRM login.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
@@ -13,6 +13,7 @@ import {
 import { Chip, EventPill, PresencePill, ReplacesNote, StatusPill } from './AttendancePills';
 import StaffDetailDrawer from './StaffDetailDrawer';
 
+const POLL_MS = 8000;
 const TABS = [
     { id: 'overview', label: 'Overview', icon: LayoutGrid },
     { id: 'devices', label: 'Phone approvals', icon: Smartphone },
@@ -113,22 +114,23 @@ const StaffAttendance = () => {
 
     const fail = useCallback((err) => toast.error(attendanceError(err).message), []);
 
-    const loadOverview = useCallback(async () => {
+    // silent: background refresh, keeps the screen as it is if the request fails.
+    const loadOverview = useCallback(async ({ silent = false } = {}) => {
         try {
             const { data } = await attendanceAdminApi.overview();
             setOverview(data);
             setQrData(data.kiosk);
             setLoadError('');
         } catch (err) {
-            setLoadError(attendanceError(err).message);
+            if (!silent) setLoadError(attendanceError(err).message);
         }
     }, []);
 
-    const loadDevices = useCallback(async () => {
+    const loadDevices = useCallback(async ({ silent = false } = {}) => {
         try {
             const { data } = await attendanceAdminApi.devices(deviceFilter);
             setDevices(data.devices);
-        } catch (err) { fail(err); }
+        } catch (err) { if (!silent) fail(err); }
     }, [deviceFilter, fail]);
 
     const loadAttendance = useCallback(async () => {
@@ -197,6 +199,20 @@ const StaffAttendance = () => {
         if (tab === 'presence') loadPresence();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tab, Boolean(overview), loadDevices, loadAttendance, loadStaff, loadPresence]);
+
+    // New phone requests and today's scans show up without a page refresh: check every
+    // few seconds while this browser tab is open, and right away when the admin comes back to it.
+    const pollRef = useRef(null);
+    pollRef.current = () => {
+        loadOverview({ silent: true });
+        if (tab === 'devices') loadDevices({ silent: true });
+    };
+    useEffect(() => {
+        const run = () => { if (document.visibilityState === 'visible') pollRef.current?.(); };
+        const timer = setInterval(run, POLL_MS);
+        document.addEventListener('visibilitychange', run);
+        return () => { clearInterval(timer); document.removeEventListener('visibilitychange', run); };
+    }, []);
 
     const refreshCurrent = async () => {
         await loadOverview();
@@ -307,7 +323,7 @@ const StaffAttendance = () => {
                         <div className="ui-card p-8 text-center">
                             <p className="text-ink font-semibold">Couldn't load staff attendance.</p>
                             <p className="text-sm text-muted mt-1">{loadError}</p>
-                            <button type="button" className="ui-btn-primary mt-4" onClick={loadOverview}>Try again</button>
+                            <button type="button" className="ui-btn-primary mt-4" onClick={() => loadOverview()}>Try again</button>
                         </div>
                     ) : (
                         <AppLoader fullScreen={false} compact label="Loading attendance" />
