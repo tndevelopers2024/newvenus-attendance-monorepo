@@ -1,0 +1,157 @@
+@import "tailwindcss";
+
+@theme {
+  /* Primary Palette: Cyan from Logo (#00DDCB) */
+  --color-primary-50: #f0fffb;
+  --color-primary-100: #ccfcf5;
+  --color-primary-200: #99faf0;
+  --color-primary-300: #57f5e5;
+  --color-primary-400: #00ddcb;
+  --color-primary-500: #00baa9;
+  --color-primary-600: #009384;
+  --color-primary-700: #006e63;
+  --color-primary-800: #004d45;
+  --color-primary-900: #002d28;
+
+  /* Secondary Palette: Navy from Logo (#080C2E) */
+  --color-secondary-50: #f2f3f7;
+  --color-secondary-100: #e1e2ec;
+  --color-secondary-200: #c1c3d8;
+  --color-secondary-300: #9ba1c2;
+  --color-secondary-400: #7172a6;
+  --color-secondary-500: #3b3c7d;
+  --color-secondary-600: #2a2b66;
+  --color-secondary-700: #1c1d4d;
+  --color-secondary-800: #0f103d;
+  --color-secondary-900: #080c2e;
+  /* Override Slate Colors to be extremely dark for maximum readability */
+  --color-slate-300: #475569; /* default 600 */
+  --color-slate-400: #334155; /* default 700 */
+  --color-slate-500: #1e293b; /* default 800 */
+  --color-slate-600: #0f172a; /* default 900 */
+  --color-slate-700: #020617; /* default 950 */
+  --color-slate-800: #000000; /* pure black */
+
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+
+  /* Semantic text + line colours (independent of the overridden slate scale) */
+  --color-ink: #0b1230;
+  --color-muted: #566074;
+  --color-subtle: #8791a5;
+  --color-line: #e6e9f0;
+
+  --animate-fade-in: fadeIn 0.5s ease-out;
+  --animate-slide-up: slideUp 0.5s ease-out;
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slideUp {
+    from { transform: translateY(10px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 font-sans;
+  }
+  button {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .glass-card {
+    @apply bg-white/80 backdrop-blur-md border border-white/20 shadow-xl rounded-2xl;
+  }
+  
+  .btn-primary {
+    @apply px-6 py-2 bg-primary-600 text-white rounded-xl font-medium transition-all hover:bg-primary-700 hover:shadow-lg active:scale-95 disabled:opacity-50;
+  }
+  
+  .btn-secondary {
+    @apply px-6 py-2 bg-white text-primary-600 border border-primary-200 rounded-xl font-medium transition-all hover:bg-primary-50 active:scale-95 disabled:opacity-50;
+  }
+  
+  .input-field {
+    @apply w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none transition-all;
+  }
+}
+
+/* ---------- Shared UI kit (ui-*) ---------- */
+@layer components {
+  .page-title {
+    @apply text-2xl md:text-[1.75rem] font-bold text-ink tracking-tight leading-tight;
+  }
+  .page-sub {
+    @apply text-sm text-muted mt-1;
+  }
+  .label-caps {
+    @apply text-[11px] font-semibold uppercase tracking-wider text-subtle;
+  }
+  .ui-card {
+    @apply bg-white border border-line rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04),0_1px_3px_rgba(16,24,40,0.03)];
+  }
+
+  .ui-btn, .ui-btn-dark, .ui-btn-success, .ui-btn-primary, .ui-btn-soft, .ui-btn-warn, .ui-btn-outline {
+    @apply inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-all active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none;
+  }
+  .ui-btn-dark { @apply bg-secondary-900 text-white hover:bg-secondary-700 shadow-sm; }
+  .ui-btn-success { @apply bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm; }
+  .ui-btn-primary { @apply bg-primary-600 text-white hover:bg-primary-700 shadow-sm; }
+  .ui-btn-soft { @apply bg-primary-50 text-primary-700 hover:bg-primary-100; }
+  .ui-btn-warn { @apply bg-amber-50 text-amber-700 hover:bg-amber-100; }
+  .ui-btn-outline { @apply bg-white text-ink border border-line hover:bg-slate-50; }
+  .ui-icon-btn, .ui-icon-btn-danger {
+    @apply inline-flex items-center justify-center w-9 h-9 rounded-lg text-muted hover:bg-slate-100 hover:text-ink transition-colors disabled:opacity-30 disabled:pointer-events-none;
+  }
+  .ui-icon-btn-danger { @apply hover:bg-rose-50 hover:text-rose-600; }
+
+  .ui-chip {
+    @apply inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-xs font-semibold border;
+  }
+  .ui-input {
+    @apply w-full h-10 px-3.5 bg-white border border-line rounded-lg text-sm text-ink placeholder:text-subtle outline-none transition-all focus:border-primary-500 focus:ring-4 focus:ring-primary-400/15;
+  }
+
+  .ui-table th {
+    @apply px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-subtle bg-slate-50 border-b border-line whitespace-nowrap;
+  }
+  .ui-table td {
+    @apply px-5 py-3 align-middle;
+  }
+  .ui-table tbody tr {
+    @apply border-b border-line last:border-0 transition-colors hover:bg-slate-50;
+  }
+}
+
+/* Custom Scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--color-slate-200, #e2e8f0);
+  border-radius: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--color-primary-400, #00ddcb);
+}
+
+/* ---------- App loader ---------- */
+@keyframes venus-loader-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@keyframes venus-loader-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.75; transform: scale(0.98); }
+}
+.venus-loader-bar { animation: venus-loader-slide 1.2s ease-in-out infinite; }
+.venus-loader-logo { animation: venus-loader-pulse 1.8s ease-in-out infinite; }
