@@ -51,6 +51,10 @@ export const attendanceScanApi = {
     status: () => scanClient.post('/attendance/scan/status', withDevice()),
     register: (data) => scanClient.post('/attendance/scan/register', withDevice(data)),
     checkin: (data) => scanClient.post('/attendance/scan/checkin', withDevice(data)),
+    checkinStart: (data) => scanClient.post('/attendance/scan/checkin/start', withDevice(data)),
+    passkeyOptions: () => scanClient.post('/attendance/scan/passkey/register/options', withDevice()),
+    passkeyVerify: (response) => scanClient.post('/attendance/scan/passkey/register/verify', withDevice({ response })),
+    passkeyHelp: () => scanClient.post('/attendance/scan/passkey/help', withDevice()),
 };
 
 export function formatTime(iso) {

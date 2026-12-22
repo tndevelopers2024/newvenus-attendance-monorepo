@@ -10,7 +10,7 @@ import AppLoader from '../../../components/shared/AppLoader';
 import {
     attendanceAdminApi, attendanceError, formatDateTime, formatMinutes, formatTime, qrSrc,
 } from '../../../services/attendanceApi';
-import { Chip, EventPill, PresencePill, StatusPill } from './AttendancePills';
+import { Chip, EventPill, PasskeyPill, PresencePill, ReplacesNote, StatusPill } from './AttendancePills';
 import StaffDetailDrawer from './StaffDetailDrawer';
 
 const TABS = [
@@ -212,8 +212,16 @@ const StaffAttendance = () => {
 
     const handleDeviceAction = async (id, action) => {
         try {
-            await attendanceAdminApi.deviceAction(id, action);
-            toast.success(action === 'approve' ? 'Phone approved' : action === 'revoke' ? 'Phone revoked' : 'Moved to pending');
+            const { data } = await attendanceAdminApi.deviceAction(id, action);
+            const messages = {
+                approve: data.replacedPhones?.length ? `Phone approved. Old phone ${data.replacedPhones.join(', ')} revoked.` : 'Phone approved',
+                revoke: 'Phone revoked',
+                pending: 'Moved to pending',
+                'allow-no-passkey': 'This phone can check in without passkey',
+                'require-passkey': 'Passkey required again for this phone',
+                'reset-passkey': 'Passkey removed. Staff must set it up again.',
+            };
+            toast.success(messages[action] || 'Saved');
             await Promise.all([loadOverview(), tab === 'devices' ? loadDevices() : Promise.resolve()]);
         } catch (err) { fail(err); }
     };
@@ -387,7 +395,7 @@ const StaffAttendance = () => {
                             <div className="space-y-6">
                                 <Panel
                                     title="Phones waiting for approval"
-                                    subtitle="Check the pairing code on the staff phone before approving."
+                                    subtitle="Ask the staff member to show their phone and match the pairing code before approving. One phone per staff: approving a new phone revokes the old one."
                                     actions={<button type="button" className="ui-btn-soft" onClick={() => setTab('devices')}>All phones</button>}
                                 >
                                     <div className="overflow-x-auto">
@@ -398,11 +406,11 @@ const StaffAttendance = () => {
                                                     <tr key={d.id}>
                                                         <td><StaffCell staffId={d.staffId} name={d.staffName} code={d.employeeCode} sub={d.department} onOpen={setSelectedStaffId} /></td>
                                                         <td className="font-mono text-sm">{d.mobileNumber || '—'}</td>
-                                                        <td className="text-sm">{d.deviceLabel}</td>
+                                                        <td className="text-sm">{d.deviceLabel}<ReplacesNote device={d} /></td>
                                                         <td className="font-mono text-sm font-semibold">{d.pairingCode}</td>
                                                         <td className="text-right">
                                                             <div className="inline-flex gap-2">
-                                                                <button type="button" className="ui-btn-success" onClick={() => handleDeviceAction(d.id, 'approve')}>Approve</button>
+                                                                <button type="button" className="ui-btn-success" onClick={() => handleDeviceAction(d.id, 'approve')}>{d.replacesPhone ? 'Approve & replace' : 'Approve'}</button>
                                                                 <button type="button" className="ui-btn-outline" onClick={() => handleDeviceAction(d.id, 'revoke')}>Reject</button>
                                                             </div>
                                                         </td>
@@ -443,24 +451,28 @@ const StaffAttendance = () => {
                 {tab === 'devices' && (
                     <Panel
                         title="Phone approvals"
-                        subtitle="Approve new phones, or revoke a lost or changed phone."
+                        subtitle="One active phone per staff. Approving a new phone revokes the old one. Match the pairing code on the staff phone in person."
                         actions={<Segmented value={deviceFilter} onChange={setDeviceFilter} options={['all', 'pending', 'approved', 'revoked'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />}
                     >
                         <div className="overflow-x-auto">
                             <table className="ui-table w-full">
-                                <thead><tr><th>Staff</th><th>Mobile</th><th>Phone</th><th>Code</th><th>Status</th><th>Requested</th><th className="text-right!">Action</th></tr></thead>
+                                <thead><tr><th>Staff</th><th>Mobile</th><th>Phone</th><th>Code</th><th>Status</th><th>Passkey</th><th>Requested</th><th className="text-right!">Action</th></tr></thead>
                                 <tbody>
-                                    {devices.length === 0 ? <EmptyRow cols={7} text="No phones match this filter." /> : devices.map((d) => (
+                                    {devices.length === 0 ? <EmptyRow cols={8} text="No phones match this filter." /> : devices.map((d) => (
                                         <tr key={d.id}>
                                             <td><StaffCell staffId={d.staffId} name={d.staffName} code={d.employeeCode} sub={d.department} onOpen={setSelectedStaffId} /></td>
                                             <td className="font-mono text-sm">{d.mobileNumber || '—'}</td>
-                                            <td className="text-sm">{d.deviceLabel}{d.reviewNote && <span className="block text-xs text-muted">{d.reviewNote}</span>}</td>
+                                            <td className="text-sm">{d.deviceLabel}{d.reviewNote && <span className="block text-xs text-muted">{d.reviewNote}</span>}<ReplacesNote device={d} /></td>
                                             <td className="font-mono text-sm font-semibold">{d.pairingCode}</td>
                                             <td><StatusPill status={d.status} /></td>
+                                            <td><PasskeyPill device={d} /></td>
                                             <td className="text-sm tabular-nums">{formatDateTime(d.createdAt)}</td>
                                             <td className="text-right">
                                                 <div className="inline-flex gap-2">
-                                                    {d.status === 'pending' && <button type="button" className="ui-btn-success" onClick={() => handleDeviceAction(d.id, 'approve')}>Approve</button>}
+                                                    {d.status === 'pending' && <button type="button" className="ui-btn-success" onClick={() => handleDeviceAction(d.id, 'approve')}>{d.replacesPhone ? 'Approve & replace' : 'Approve'}</button>}
+                                                    {d.status === 'approved' && !d.passkeyExempt && !d.passkeyEnrolled && <button type="button" className="ui-btn-warn" onClick={() => handleDeviceAction(d.id, 'allow-no-passkey')}>Allow without passkey</button>}
+                                                    {d.status === 'approved' && d.passkeyExempt && <button type="button" className="ui-btn-soft" onClick={() => handleDeviceAction(d.id, 'require-passkey')}>Require passkey</button>}
+                                                    {d.status === 'approved' && d.passkeyEnrolled && <button type="button" className="ui-btn-outline" onClick={() => handleDeviceAction(d.id, 'reset-passkey')}>Reset passkey</button>}
                                                     {d.status !== 'revoked' && <button type="button" className="ui-btn-outline" onClick={() => handleDeviceAction(d.id, 'revoke')}>Revoke</button>}
                                                     {d.status === 'revoked' && <button type="button" className="ui-btn-soft" onClick={() => handleDeviceAction(d.id, 'approve')}>Restore</button>}
                                                 </div>

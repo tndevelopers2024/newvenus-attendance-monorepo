@@ -3,7 +3,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const QRCode = require('qrcode');
-const { AttendanceLog, Device, Staff } = require('../models');
+const { AttendanceLog, Device, Passkey, Staff } = require('../models');
 const { cleanText, csvCell, formatLocalDate, normalizeIndianMobile } = require('../utils/helpers');
 const { getClientIp, isLoopbackEntry, isValidIpOrCidr, normalizeIp } = require('../utils/presence');
 const {
@@ -21,7 +21,7 @@ function scanOrigin(req, config) {
     return 'http://localhost:5173';
 }
 
-function serializeDevice(doc) {
+function serializeDevice(doc, extras = {}) {
     const staff = doc.staffId && typeof doc.staffId === 'object' ? doc.staffId : null;
     const reviewer = doc.reviewedBy && typeof doc.reviewedBy === 'object' ? doc.reviewedBy : null;
     return {
@@ -39,7 +39,52 @@ function serializeDevice(doc) {
         reviewedAt: doc.reviewedAt ?? null,
         createdAt: doc.createdAt,
         lastSeenAt: doc.lastSeenAt,
+        passkeyEnrolled: Boolean(extras.passkeyIds && extras.passkeyIds.has(String(doc._id))),
+        passkeyExempt: Boolean(doc.passkeyExempt),
+        passkeyHelpRequested: Boolean(doc.passkeyHelpRequestedAt),
+        // For a pending phone: the staff member's phone that approving this one would replace.
+        replacesPhone: extras.activeByStaff ? (extras.activeByStaff.get(String(doc._id)) || null) : null,
     };
+}
+
+// Adds passkey status and "replaces active phone" info for a list of phones.
+async function deviceExtras(docs) {
+    const ids = docs.map((d) => d._id);
+    const passkeys = ids.length ? await Passkey.find({ deviceId: { $in: ids } }).select('deviceId') : [];
+    const passkeyIds = new Set(passkeys.map((p) => String(p.deviceId)));
+
+    const activeByStaff = new Map();
+    const pending = docs.filter((d) => d.status === 'pending');
+    if (pending.length) {
+        const codes = [...new Set(pending.map((d) => d.requestedCode))];
+        const staffByCode = await Staff.find({ employeeCode: { $in: codes } }).select('_id employeeCode');
+        const staffIdFor = (d) => {
+            if (d.staffId) return String(d.staffId._id || d.staffId);
+            const st = staffByCode.find((x) => x.employeeCode === d.requestedCode);
+            return st ? String(st._id) : null;
+        };
+        const staffIds = [...new Set(pending.map(staffIdFor).filter(Boolean))];
+        const active = staffIds.length
+            ? await Device.find({ staffId: { $in: staffIds }, status: 'approved' }).select('staffId pairingCode deviceLabel lastSeenAt')
+            : [];
+        for (const d of pending) {
+            const sid = staffIdFor(d);
+            const phone = sid ? active.find((a) => String(a.staffId) === sid) : null;
+            if (phone) {
+                activeByStaff.set(String(d._id), {
+                    pairingCode: phone.pairingCode,
+                    deviceLabel: phone.deviceLabel,
+                    lastSeenAt: phone.lastSeenAt,
+                });
+            }
+        }
+    }
+    return { passkeyIds, activeByStaff };
+}
+
+async function serializeDevices(docs) {
+    const extras = await deviceExtras(docs);
+    return docs.map((d) => serializeDevice(d, extras));
 }
 
 function serializeLog(doc) {
@@ -55,6 +100,7 @@ function serializeLog(doc) {
         accuracyMeters: doc.accuracyMeters ?? null,
         latitude: doc.latitude ?? null,
         longitude: doc.longitude ?? null,
+        passkeyUsed: Boolean(doc.passkeyUsed),
         recordedAt: doc.recordedAt,
         localDate: doc.localDate,
         employeeCode: staff?.employeeCode ?? '—',
@@ -159,7 +205,7 @@ function createAdminRouter(config) {
                 approvedDevices,
                 totalStaff,
             },
-            pendingDevices: pendingDocs.map(serializeDevice),
+            pendingDevices: await serializeDevices(pendingDocs),
             recentAttendance: todayLogs.map(serializeLog),
             kiosk: await serializeKiosk(req, kioskDoc, config, 224),
             presence: serializePresenceSettings(settingsDoc, getClientIp(req), config),
@@ -180,12 +226,12 @@ function createAdminRouter(config) {
         const order = { pending: 0, approved: 1, revoked: 2 };
         docs.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
 
-        return res.json({ devices: docs.map(serializeDevice) });
+        return res.json({ devices: await serializeDevices(docs) });
     });
 
     router.post('/devices/:id/:action', async (req, res) => {
         const { id, action } = req.params;
-        if (!['approve', 'revoke', 'pending'].includes(action)) {
+        if (!['approve', 'revoke', 'pending', 'allow-no-passkey', 'require-passkey', 'reset-passkey'].includes(action)) {
             return res.status(404).json({ error: 'Unknown device action.' });
         }
         if (!isValidObjectId(id)) {
@@ -226,6 +272,27 @@ function createAdminRouter(config) {
             device.staffId = staffId;
             device.status = 'approved';
             device.reviewNote = reviewNote ?? 'Approved via admin dashboard';
+        } else if (action === 'allow-no-passkey' || action === 'require-passkey' || action === 'reset-passkey') {
+            if (device.status !== 'approved') {
+                return res.status(400).json({ error: 'Approve this phone first.' });
+            }
+            if (action === 'allow-no-passkey') {
+                device.passkeyExempt = true;
+                device.passkeyExemptBy = req.user._id;
+                device.passkeyExemptAt = new Date();
+                device.passkeyHelpRequestedAt = null;
+            } else if (action === 'require-passkey') {
+                device.passkeyExempt = false;
+                device.passkeyExemptBy = null;
+                device.passkeyExemptAt = null;
+            } else {
+                await Passkey.deleteMany({ deviceId: device._id });
+            }
+            await device.save();
+            const updated = await Device.findById(device._id)
+                .populate('staffId', 'employeeCode fullName mobileNumber department')
+                .populate('reviewedBy', 'name');
+            return res.json({ device: (await serializeDevices([updated]))[0] });
         } else if (action === 'revoke') {
             device.status = 'revoked';
             device.reviewNote = reviewNote ?? 'Revoked via admin dashboard';
@@ -238,11 +305,29 @@ function createAdminRouter(config) {
         device.reviewedAt = new Date();
         await device.save();
 
+        // One active phone per staff member: approving this phone revokes the older ones.
+        let replaced = [];
+        if (action === 'approve') {
+            const others = await Device.find({ staffId: device.staffId, status: 'approved', _id: { $ne: device._id } });
+            for (const old of others) {
+                old.status = 'revoked';
+                old.reviewNote = `Replaced by new phone ${device.pairingCode}`;
+                old.reviewedBy = req.user._id;
+                old.reviewedAt = new Date();
+                old.webauthnChallenge = null;
+                old.webauthnChallengeType = null;
+                old.webauthnChallengeExpiresAt = null;
+                old.webauthnQrTokenId = null;
+                await old.save();
+                replaced.push(old.pairingCode);
+            }
+        }
+
         const populated = await Device.findById(device._id)
             .populate('staffId', 'employeeCode fullName mobileNumber department')
             .populate('reviewedBy', 'name');
 
-        return res.json({ device: serializeDevice(populated) });
+        return res.json({ device: (await serializeDevices([populated]))[0], replacedPhones: replaced });
     });
 
     router.get('/staff', async (req, res) => {
@@ -450,7 +535,7 @@ function createAdminRouter(config) {
                 currentlyIn: Boolean(lastPunch && lastPunch.eventType === 'check_in'),
             },
             daily,
-            devices: deviceDocs.map(serializeDevice),
+            devices: await serializeDevices(deviceDocs),
             logs: logDocs.map(serializeLog),
         });
     });
@@ -664,6 +749,7 @@ function createAdminRouter(config) {
             'Presence method',
             'Client IP',
             'Distance (m)',
+            'Passkey',
             'Phone label',
         ];
         const lines = [header.map(csvCell).join(',')];
@@ -680,6 +766,7 @@ function createAdminRouter(config) {
                     row.presenceMethod,
                     row.clientIp,
                     row.distanceMeters ?? '',
+                    row.passkeyUsed ? 'yes' : 'no',
                     row.deviceLabel,
                 ]
                     .map(csvCell)

@@ -6,7 +6,7 @@ import AppLoader from '../../../components/shared/AppLoader';
 import {
     attendanceAdminApi, attendanceError, formatDateTime, formatMinutes, formatTime,
 } from '../../../services/attendanceApi';
-import { Chip, EventPill, PresencePill, StatusPill } from './AttendancePills';
+import { Chip, EventPill, PasskeyPill, PresencePill, StatusPill } from './AttendancePills';
 
 const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
     const [data, setData] = useState(null);
@@ -59,8 +59,10 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
 
     const deviceAction = async (id, action) => {
         try {
-            await attendanceAdminApi.deviceAction(id, action);
-            toast.success(action === 'approve' ? 'Phone approved' : 'Phone revoked');
+            const { data } = await attendanceAdminApi.deviceAction(id, action);
+            toast.success(action === 'approve' && data.replacedPhones?.length
+                ? `Phone approved. Old phone ${data.replacedPhones.join(', ')} revoked.`
+                : 'Saved');
             await load();
             await onChanged?.();
         } catch (err) {
@@ -160,7 +162,10 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <StatusPill status={d.status} />
-                                                {d.status !== 'approved' && <button type="button" className="ui-btn-soft" onClick={() => deviceAction(d.id, 'approve')}>Approve</button>}
+                                                <PasskeyPill device={d} />
+                                                {d.status !== 'approved' && <button type="button" className="ui-btn-soft" onClick={() => deviceAction(d.id, 'approve')}>{d.replacesPhone ? 'Approve & replace' : 'Approve'}</button>}
+                                                {d.status === 'approved' && !d.passkeyExempt && !d.passkeyEnrolled && <button type="button" className="ui-btn-warn" onClick={() => deviceAction(d.id, 'allow-no-passkey')}>Allow without passkey</button>}
+                                                {d.status === 'approved' && d.passkeyEnrolled && <button type="button" className="ui-btn-outline" onClick={() => deviceAction(d.id, 'reset-passkey')}>Reset passkey</button>}
                                                 {d.status !== 'revoked' && <button type="button" className="ui-btn-outline" onClick={() => deviceAction(d.id, 'revoke')}>Revoke</button>}
                                             </div>
                                         </div>
