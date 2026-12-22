@@ -18,13 +18,6 @@ function parseOptionalCoord(raw) {
     return Number.isFinite(n) ? n : null;
 }
 
-function parseIpList(raw) {
-    return String(raw ?? '')
-        .split(/[\s,;]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-}
-
 // Same values Express accepts for 'trust proxy': false, true, a hop count, or names like "loopback".
 function parseTrustProxy(raw) {
     const val = String(raw ?? '').trim();
@@ -46,13 +39,6 @@ function loadAttendanceConfig(env = process.env) {
     }
     if (!qrSecret) {
         qrSecret = crypto.randomBytes(32).toString('hex');
-    }
-
-    // Loopback addresses are never allowed in production: behind a local proxy every request
-    // would look like 127.0.0.1 and pass the Wi-Fi check.
-    let allowedIps = parseIpList(env.ATTENDANCE_CLINIC_ALLOWED_IPS);
-    if (allowedIps.length === 0 && nodeEnv === 'development') {
-        allowedIps = ['127.0.0.1', '::1'];
     }
 
     // Passkey (fingerprint / face lock) on check-in.
@@ -90,7 +76,6 @@ function loadAttendanceConfig(env = process.env) {
         qrSecret,
         clinicDefaults: {
             clinicName: String(env.ATTENDANCE_CLINIC_NAME || 'New Venus Clinic').trim() || 'New Venus Clinic',
-            allowedIps,
             // Left empty on purpose: the admin sets the real clinic location in the Attendance tab.
             latitude: parseOptionalCoord(env.ATTENDANCE_CLINIC_LAT),
             longitude: parseOptionalCoord(env.ATTENDANCE_CLINIC_LNG),

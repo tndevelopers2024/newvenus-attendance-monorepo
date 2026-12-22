@@ -77,7 +77,7 @@ test('config: production defaults are safe', () => {
     assert.equal(config.rpId, 'newvenus-test.vercel.app');
     assert.deepEqual(config.rpOrigins, [ORIGIN]);
     assert.equal(config.passkeyMode, 'required');
-    assert.deepEqual(config.clinicDefaults.allowedIps, []);
+    assert.equal(config.clinicDefaults.allowedIps, undefined, 'no Wi-Fi IP list any more');
     assert.equal(config.clinicDefaults.latitude, null);
     const vercel = loadAttendanceConfig({ NODE_ENV: 'production', VERCEL: '1', JWT_SECRET: 'x' });
     assert.equal(vercel.trustProxy, 1);
@@ -85,12 +85,16 @@ test('config: production defaults are safe', () => {
     assert.equal(passkey.isPasskeyConfigured(vercel), false);
 });
 
-test('presence: loopback ignored in production, CIDR and GPS radius work', () => {
-    assert.equal(presence.isIpAllowed('127.0.0.1', ['127.0.0.1'], true), false);
-    assert.equal(presence.isIpAllowed('192.168.1.5', ['192.168.1.0/24'], true), true);
-    const s = { clinicName: 'NV', allowedIps: [], latitude: 13.0, longitude: 80.2, radiusMeters: 100 };
-    assert.equal(presence.evaluatePresence({ clientIp: '1.1.1.1', settings: s, latitude: 13.0005, longitude: 80.2 }).ok, true);
+test('presence: GPS only, the request IP never lets a scan through', () => {
+    const s = { clinicName: 'NV', latitude: 13.0, longitude: 80.2, radiusMeters: 100 };
+    const inside = presence.evaluatePresence({ clientIp: '1.1.1.1', settings: s, latitude: 13.0005, longitude: 80.2 });
+    assert.equal(inside.ok, true);
+    assert.equal(inside.presenceMethod, 'geo_radius');
     assert.equal(presence.evaluatePresence({ clientIp: '1.1.1.1', settings: s, latitude: 13.01, longitude: 80.2 }).code, 'OUT_OF_RADIUS');
+    // Even a clinic-network or loopback IP needs GPS now.
+    assert.equal(presence.evaluatePresence({ clientIp: '127.0.0.1', settings: s }).code, 'LOCATION_REQUIRED');
+    assert.equal(presence.evaluatePresence({ clientIp: '192.168.1.5', settings: { ...s, allowedIps: ['192.168.1.0/24'] } }).code, 'LOCATION_REQUIRED');
+    assert.equal(presence.evaluatePresence({ clientIp: '1.1.1.1', settings: { ...s, latitude: null } }).code, 'LOCATION_NOT_CONFIGURED');
 });
 
 test('helpers: IST date, mobile, QR token, CSV guard', () => {

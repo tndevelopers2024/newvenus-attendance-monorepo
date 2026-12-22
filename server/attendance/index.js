@@ -13,8 +13,8 @@ const { createScanRouter } = require('./routes/scan');
 
 const config = loadAttendanceConfig();
 
-// A sub-app (not a plain router) so this module can set its own 'trust proxy' for the
-// clinic Wi-Fi IP check without changing anything for the rest of the CRM.
+// A sub-app (not a plain router) so this module can set its own 'trust proxy' (for the
+// request IP kept on each scan) without changing anything for the rest of the CRM.
 const attendance = express();
 attendance.set('trust proxy', config.trustProxy);
 attendance.disable('x-powered-by');

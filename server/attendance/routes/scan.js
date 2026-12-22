@@ -10,7 +10,7 @@ const {
     hashToken,
     normalizeIndianMobile,
 } = require('../utils/helpers');
-const { evaluatePresence, getClientIp, isIpAllowed } = require('../utils/presence');
+const { evaluatePresence, getClientIp, isLocationConfigured } = require('../utils/presence');
 const { generateUniquePairingCode, getOrCreateClinicSettings } = require('../utils/service');
 const {
     passkeyState,
@@ -80,7 +80,7 @@ async function buildStatusPayload(req, device, config) {
     const settings = await getOrCreateClinicSettings(config);
     const presence = {
         clinicName: settings.clinicName,
-        onClinicIp: isIpAllowed(getClientIp(req), settings.allowedIps, config.isProduction),
+        locationConfigured: isLocationConfigured(settings),
         radiusMeters: settings.radiusMeters,
     };
 
@@ -297,7 +297,6 @@ function createScanRouter(config) {
             latitude: req.body?.latitude,
             longitude: req.body?.longitude,
             accuracyMeters: req.body?.accuracyMeters,
-            isProduction: config.isProduction,
         });
         if (!presence.ok) {
             return res.status(presence.status).json({

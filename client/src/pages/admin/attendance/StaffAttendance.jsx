@@ -96,7 +96,6 @@ const StaffAttendance = () => {
     const [logs, setLogs] = useState([]);
     const [logDate, setLogDate] = useState('');
     const [logType, setLogType] = useState('');
-    const [logMethod, setLogMethod] = useState('');
     const [logSearch, setLogSearch] = useState('');
 
     const [staffList, setStaffList] = useState([]);
@@ -135,7 +134,6 @@ const StaffAttendance = () => {
     const loadAttendance = useCallback(async () => {
         const common = {};
         if (logDate) common.date = logDate;
-        if (logMethod) common.method = logMethod;
         if (logSearch.trim()) common.q = logSearch.trim();
         try {
             const [daily, raw] = await Promise.all([
@@ -145,7 +143,7 @@ const StaffAttendance = () => {
             setDailyRows(daily.data.rows);
             setLogs(raw.data.logs);
         } catch (err) { fail(err); }
-    }, [logDate, logMethod, logSearch, logType, fail]);
+    }, [logDate, logSearch, logType, fail]);
 
     const loadStaff = useCallback(async () => {
         try {
@@ -167,13 +165,10 @@ const StaffAttendance = () => {
             const s = data.settings;
             setPresenceForm({
                 clinicName: s.clinicName,
-                allowedIpsText: s.allowedIps.join('\n'),
                 latitude: s.latitude === null || s.latitude === undefined ? '' : String(s.latitude),
                 longitude: s.longitude === null || s.longitude === undefined ? '' : String(s.longitude),
                 radiusMeters: String(s.radiusMeters),
                 locationConfigured: Boolean(s.locationConfigured),
-                detectedClientIp: s.detectedClientIp || '',
-                loopbackIgnored: Boolean(s.loopbackIgnored),
             });
         } catch (err) { fail(err); }
     }, [fail]);
@@ -277,10 +272,8 @@ const StaffAttendance = () => {
         }
         setSavingPresence(true);
         try {
-            const ips = presenceForm.allowedIpsText.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
             await attendanceAdminApi.savePresence({
                 clinicName: presenceForm.clinicName,
-                allowedIps: ips,
                 latitude: Number(lat),
                 longitude: Number(lng),
                 radiusMeters: Number(presenceForm.radiusMeters),
@@ -288,13 +281,6 @@ const StaffAttendance = () => {
             toast.success('Clinic presence saved');
             await Promise.all([loadPresence(), loadOverview()]);
         } catch (err) { fail(err); } finally { setSavingPresence(false); }
-    };
-
-    const handleAddCurrentIp = () => {
-        const ip = presenceForm?.detectedClientIp;
-        if (!ip) return;
-        const list = presenceForm.allowedIpsText.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
-        if (!list.includes(ip)) setPresenceForm((p) => ({ ...p, allowedIpsText: [...list, ip].join('\n') }));
     };
 
     const qrPanel = (size) => (
@@ -359,7 +345,7 @@ const StaffAttendance = () => {
 
                 {!overview.presence.locationConfigured && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-sm px-4 py-3">
-                        Clinic location isn't set yet, so staff off the clinic Wi-Fi can't check in.{' '}
+                        Clinic location isn't set yet, so staff can't check in.{' '}
                         <button type="button" className="font-semibold underline" onClick={() => setTab('presence')}>Set it in Clinic presence</button>.
                     </div>
                 )}
@@ -502,11 +488,6 @@ const StaffAttendance = () => {
                                         <option value="check_out">Check out</option>
                                     </select>
                                 )}
-                                <select className="ui-input w-auto! h-9!" value={logMethod} onChange={(e) => setLogMethod(e.target.value)} aria-label="Presence">
-                                    <option value="">Wi-Fi and GPS</option>
-                                    <option value="clinic_ip">Clinic Wi-Fi</option>
-                                    <option value="geo_radius">GPS</option>
-                                </select>
                                 <div className="relative">
                                     <Search className="w-4 h-4 text-subtle absolute left-3 top-1/2 -translate-y-1/2" />
                                     <input type="search" className="ui-input w-48! h-9! pl-9!" placeholder="Search staff" value={logSearch} onChange={(e) => setLogSearch(e.target.value)} />
@@ -625,7 +606,7 @@ const StaffAttendance = () => {
                 {tab === 'presence' && (
                     <Panel
                         title="Clinic presence check"
-                        subtitle="A scan passes at once on the clinic Wi-Fi (IP list). Otherwise the phone must share its location within the radius."
+                        subtitle="Every scan needs the phone's location (GPS) within this radius of the clinic."
                     >
                         {!presenceForm ? (
                             <div className="p-6"><AppLoader fullScreen={false} compact label="Loading" /></div>
@@ -636,28 +617,9 @@ const StaffAttendance = () => {
                                         Clinic location isn't set yet. Enter the clinic's latitude and longitude so GPS check-in works.
                                     </div>
                                 )}
-                                {presenceForm.loopbackIgnored && (
-                                    <div className="rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm px-4 py-3">
-                                        The IP list has a loopback address (127.x or ::1). It's ignored in production. Remove it and save.
-                                    </div>
-                                )}
                                 <div>
                                     <label className="text-[13px] font-semibold text-ink mb-1.5 block">Clinic name</label>
                                     <input className="ui-input" value={presenceForm.clinicName} onChange={(e) => setPresenceForm((p) => ({ ...p, clinicName: e.target.value }))} required />
-                                </div>
-                                <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
-                                    <span>Your current IP: <strong className="font-mono text-ink">{presenceForm.detectedClientIp || '—'}</strong></span>
-                                    <button type="button" className="ui-btn-soft" onClick={handleAddCurrentIp}>Add my current IP</button>
-                                </div>
-                                <div>
-                                    <label className="text-[13px] font-semibold text-ink mb-1.5 block">Clinic Wi-Fi IP list</label>
-                                    <textarea
-                                        className="ui-input h-28! py-2 font-mono"
-                                        value={presenceForm.allowedIpsText}
-                                        onChange={(e) => setPresenceForm((p) => ({ ...p, allowedIpsText: e.target.value }))}
-                                        placeholder={'203.0.113.10\n192.168.1.0/24'}
-                                    />
-                                    <p className="text-xs text-muted mt-1">One per line. IPv4, IPv6 or IPv4 ranges like 192.168.1.0/24. Use the clinic Wi-Fi's public IP. Leave empty to use GPS for everyone.</p>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                     {[

@@ -62,7 +62,6 @@ const settingsSchema = new Schema(
     {
         key: { type: String, required: true, unique: true, default: 'default' },
         clinicName: { type: String, required: true, trim: true, default: 'New Venus Clinic' },
-        allowedIps: { type: [String], default: [] },
         latitude: { type: Number, min: -90, max: 90, default: null },
         longitude: { type: Number, min: -180, max: 180, default: null },
         radiusMeters: { type: Number, required: true, min: 10, max: 50000, default: 100 },
@@ -77,6 +76,7 @@ const logSchema = new Schema(
         deviceId: { type: Schema.Types.ObjectId, ref: 'AttendanceDevice', default: null },
         qrTokenId: { type: Schema.Types.ObjectId, ref: 'AttendanceKioskToken', default: null },
         eventType: { type: String, enum: ['check_in', 'check_out'], required: true, index: true },
+        // GPS only now ('geo_radius'); 'clinic_ip' stays valid for any older records.
         presenceMethod: { type: String, enum: ['clinic_ip', 'geo_radius'], required: true, index: true },
         clientIp: { type: String, default: '' },
         distanceMeters: { type: Number, default: null },

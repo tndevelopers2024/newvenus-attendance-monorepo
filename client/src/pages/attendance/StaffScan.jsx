@@ -6,7 +6,7 @@ import jsQR from 'jsqr';
 import {
     browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthentication, startRegistration,
 } from '@simplewebauthn/browser';
-import { CheckCircle2, Clock, Camera, Wifi, MapPin, Fingerprint } from 'lucide-react';
+import { CheckCircle2, Clock, Camera, MapPin, Fingerprint } from 'lucide-react';
 import {
     attendanceError, attendanceScanApi, deviceTokenStore, formatTime,
 } from '../../services/attendanceApi';
@@ -56,12 +56,12 @@ function readAndClearUrlToken() {
 function requestBrowserLocation() {
     return new Promise((resolve, reject) => {
         if (!navigator.geolocation) {
-            reject(new Error('This browser has no location access. Connect to the clinic Wi-Fi to check in.'));
+            reject(new Error('This browser has no location access. Use a phone browser with location turned on.'));
             return;
         }
         navigator.geolocation.getCurrentPosition(
             (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracyMeters: pos.coords.accuracy }),
-            () => reject(new Error('Location permission is needed when you are not on the clinic Wi-Fi. Allow location and scan again.')),
+            () => reject(new Error('Location permission is needed to check in. Allow location and scan again.')),
             { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
     });
@@ -131,7 +131,7 @@ const StaffScan = () => {
     useEffect(() => () => stopCamera(), [stopCamera]);
 
     // One scan: live QR check, then (if this phone has a passkey) the fingerprint / face prompt,
-    // then location if the phone isn't on the clinic Wi-Fi.
+    // then the phone's location (GPS).
     const recordScan = useCallback(async (qrToken, current) => {
         if (!qrToken) {
             setScanResult({ kind: 'expired' });
@@ -143,12 +143,10 @@ const StaffScan = () => {
         }
         setScanResult({ kind: 'recording' });
         try {
-            const presence = current?.presence;
             let body = { qrToken };
             if (current?.passkey?.needed) {
                 const { data: started } = await attendanceScanApi.checkinStart({ qrToken });
-                let coords = {};
-                if (presence && !presence.onClinicIp) coords = await requestBrowserLocation();
+                const coords = await requestBrowserLocation();
                 if (started.passkeyRequired) {
                     let assertion;
                     try {
@@ -166,20 +164,8 @@ const StaffScan = () => {
                 return;
             }
 
-            let coords = {};
-            if (presence && !presence.onClinicIp) coords = await requestBrowserLocation();
-            let res;
-            try {
-                res = await attendanceScanApi.checkin({ ...body, ...coords });
-            } catch (err) {
-                const e = attendanceError(err);
-                if (e.code === 'LOCATION_REQUIRED' && coords.latitude === undefined) {
-                    coords = await requestBrowserLocation();
-                    res = await attendanceScanApi.checkin({ ...body, ...coords });
-                } else {
-                    throw err;
-                }
-            }
+            const coords = await requestBrowserLocation();
+            const res = await attendanceScanApi.checkin({ ...body, ...coords });
             setScanResult({ kind: 'success', recorded: res.data.recorded, staff: res.data.staff });
             setStatus((prev) => (prev ? { ...prev, today: res.data.today } : prev));
         } catch (err) {
@@ -446,12 +432,10 @@ const StaffScan = () => {
                         <p className="text-sm text-muted">{status.staff.employeeCode} · {status.staff.department}</p>
                         <p className="text-sm text-ink mt-3">Scan the live QR at reception. The first scan checks you in, the next scan checks you out.</p>
 
-                        <div className={`flex items-start gap-2 rounded-xl px-3 py-2.5 mt-4 text-sm ${status.presence?.onClinicIp ? 'bg-primary-50 text-primary-800' : 'bg-slate-100 text-muted'}`}>
-                            {status.presence?.onClinicIp ? <Wifi className="w-4 h-4 mt-0.5" /> : <MapPin className="w-4 h-4 mt-0.5" />}
+                        <div className="flex items-start gap-2 rounded-xl px-3 py-2.5 mt-4 text-sm bg-slate-100 text-muted">
+                            <MapPin className="w-4 h-4 mt-0.5" />
                             <span>
-                                {status.presence?.onClinicIp
-                                    ? `On the ${status.presence.clinicName} Wi-Fi.`
-                                    : `Not on the clinic Wi-Fi. Your location must be within ${status.presence?.radiusMeters} m of ${status.presence?.clinicName} when you scan.`}
+                                {`Allow location when asked. You must be within ${status.presence?.radiusMeters} m of ${status.presence?.clinicName} when you scan.`}
                             </span>
                         </div>
 

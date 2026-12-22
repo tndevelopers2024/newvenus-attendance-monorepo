@@ -5,7 +5,6 @@ const mongoose = require('mongoose');
 const QRCode = require('qrcode');
 const { AttendanceLog, Device, Passkey, Staff } = require('../models');
 const { cleanText, csvCell, formatLocalDate, normalizeIndianMobile } = require('../utils/helpers');
-const { getClientIp, isLoopbackEntry, isValidIpOrCidr, normalizeIp } = require('../utils/presence');
 const {
     getOrCreateActiveKioskToken,
     getOrCreateClinicSettings,
@@ -138,7 +137,7 @@ async function serializeKiosk(req, tokenDoc, config, size = 240) {
     };
 }
 
-function serializePresenceSettings(doc, clientIp, config) {
+function serializePresenceSettings(doc) {
     const locationConfigured =
         typeof doc.latitude === 'number' &&
         Number.isFinite(doc.latitude) &&
@@ -146,13 +145,10 @@ function serializePresenceSettings(doc, clientIp, config) {
         Number.isFinite(doc.longitude);
     return {
         clinicName: doc.clinicName,
-        allowedIps: doc.allowedIps,
         latitude: locationConfigured ? doc.latitude : null,
         longitude: locationConfigured ? doc.longitude : null,
         locationConfigured,
         radiusMeters: doc.radiusMeters,
-        detectedClientIp: normalizeIp(clientIp),
-        loopbackIgnored: Boolean(config.isProduction && (doc.allowedIps || []).some(isLoopbackEntry)),
         updatedAt: doc.updatedAt,
     };
 }
@@ -208,7 +204,7 @@ function createAdminRouter(config) {
             pendingDevices: await serializeDevices(pendingDocs),
             recentAttendance: todayLogs.map(serializeLog),
             kiosk: await serializeKiosk(req, kioskDoc, config, 224),
-            presence: serializePresenceSettings(settingsDoc, getClientIp(req), config),
+            presence: serializePresenceSettings(settingsDoc),
         });
     });
 
@@ -799,35 +795,12 @@ function createAdminRouter(config) {
 
     router.get('/settings/presence', async (req, res) => {
         const settings = await getOrCreateClinicSettings(config);
-        return res.json({ settings: serializePresenceSettings(settings, getClientIp(req), config) });
+        return res.json({ settings: serializePresenceSettings(settings) });
     });
 
     router.put('/settings/presence', async (req, res) => {
         const settings = await getOrCreateClinicSettings(config);
         const clinicName = cleanText(req.body?.clinicName, 80);
-        const rawIps = Array.isArray(req.body?.allowedIps)
-            ? req.body.allowedIps
-            : String(req.body?.allowedIps ?? '')
-                    .split(/[\s,;]+/)
-                    .filter(Boolean);
-
-        const cleanedIps = [];
-        for (const raw of rawIps) {
-            const normalized = normalizeIp(raw);
-            if (!normalized) continue;
-            if (!isValidIpOrCidr(normalized)) {
-                return res.status(400).json({
-                    error: `Invalid IP address or IPv4 CIDR entry: "${raw}".`,
-                });
-            }
-            if (config.isProduction && isLoopbackEntry(normalized)) {
-                return res.status(400).json({
-                    error: `"${raw}" is a loopback address. It is not allowed in production because every request through the server's proxy would pass the Wi-Fi check.`,
-                });
-            }
-            if (!cleanedIps.includes(normalized)) cleanedIps.push(normalized);
-        }
-
         const rawLat = req.body?.latitude;
         const rawLng = req.body?.longitude;
         if (rawLat === '' || rawLat === null || rawLat === undefined || rawLng === '' || rawLng === null || rawLng === undefined) {
@@ -851,14 +824,13 @@ function createAdminRouter(config) {
         }
 
         settings.clinicName = clinicName;
-        settings.allowedIps = cleanedIps;
         settings.latitude = latitude;
         settings.longitude = longitude;
         settings.radiusMeters = Math.round(radiusMeters);
         settings.updatedBy = req.user._id;
         await settings.save();
 
-        return res.json({ settings: serializePresenceSettings(settings, getClientIp(req), config) });
+        return res.json({ settings: serializePresenceSettings(settings) });
     });
 
     return router;

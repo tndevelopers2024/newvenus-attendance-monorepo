@@ -104,7 +104,7 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
                                 {[
                                     { label: 'Days present', value: data.summary.daysPresent },
                                     { label: 'Total hours', value: formatMinutes(data.summary.totalWorkedMinutes) },
-                                    { label: 'Wi-Fi / GPS', value: `${data.summary.clinicIpCount} / ${data.summary.geoRadiusCount}` },
+                                    { label: 'GPS checks', value: data.summary.geoRadiusCount },
                                     { label: 'Last scan', value: formatDateTime(data.summary.lastPunchAt) },
                                 ].map((s) => (
                                     <div key={s.label} className="rounded-xl border border-line p-3">

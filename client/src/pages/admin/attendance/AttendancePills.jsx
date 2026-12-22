@@ -23,7 +23,7 @@ export const EventPill = ({ eventType }) =>
     eventType === 'check_in' ? <Chip tone="green">Check in</Chip> : <Chip tone="blue">Check out</Chip>;
 
 export const PresencePill = ({ method, distanceMeters }) => {
-    if (method === 'clinic_ip') return <Chip tone="teal">Clinic Wi-Fi</Chip>;
+    if (method === 'clinic_ip') return <Chip tone="teal">Wi-Fi (old)</Chip>;
     const suffix = typeof distanceMeters === 'number' ? ` (${distanceMeters} m)` : '';
     return <Chip tone="blue">GPS{suffix}</Chip>;
 };

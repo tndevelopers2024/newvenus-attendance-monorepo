@@ -44,7 +44,7 @@ Added as one new tab. Nothing else in the CRM changed behaviour.
   Overview, phone approvals, daily summary and all scans (CSV export), staff list, live QR, clinic presence settings.
 - **Kiosk screen:** `/admin/attendance/kiosk`. Open it on the reception tablet after logging in as admin. The QR changes every 10 s (5 s grace).
 - **Staff page:** `/scan` (public). Staff scan the kiosk QR with the phone camera. First scan: register the phone (employee code, name, 10-digit mobile), admin approves it. Later scans check in, then check out (2-minute double-scan guard).
-- **Presence check:** clinic Wi-Fi IP list first, otherwise GPS within the radius. Set the clinic latitude/longitude in the tab before use.
+- **Presence check:** GPS only: the phone must be within the clinic radius. Set the clinic latitude/longitude in the tab before use.
 
 Code: `server/attendance/` (mounted at `/api/attendance`), `client/src/pages/admin/attendance/`, `client/src/pages/attendance/StaffScan.jsx`, `client/src/services/attendanceApi.js`.
 Data: separate `attendance_*` MongoDB collections (`attendance_staff`, `attendance_devices`, `attendance_logs`, `attendance_kiosk_tokens`, `attendance_settings`).
@@ -96,7 +96,7 @@ Nothing else uses timers or cron.
 ## One phone per staff + passkey check-in
 
 - **One active phone per staff.** Approving a new phone for a staff member revokes their old phone ("Replaced by new phone NV-XXXX"). The approvals list warns "Replaces active phone …" and the button reads "Approve & replace". Lost phone: staff registers the new phone with the same employee code, shows it at reception, admin matches the pairing code and approves. Attendance history stays with the staff, not the phone.
-- **Passkey (fingerprint / face / screen lock).** After approval the staff page asks to "Set up fingerprint / face lock" once. Every check-in then needs: live QR (checked at the start), the passkey signature from that same phone, and the Wi-Fi/GPS check. A second phone or an incognito tab has no passkey, so it can't check in for someone else.
+- **Passkey (fingerprint / face / screen lock).** After approval the staff page asks to "Set up fingerprint / face lock" once. Every check-in then needs: live QR (checked at the start), the passkey signature from that same phone, and the GPS check. A second phone or an incognito tab has no passkey, so it can't check in for someone else.
 - **Default `ATTENDANCE_PASSKEY_MODE=required`.** A phone without a passkey can't check in. If the phone has no fingerprint/face/screen lock, the staff taps "Ask admin to allow this phone"; the admin sees "Asks: no fingerprint" and can press "Allow without passkey" for that phone only. Admin can also "Reset passkey" (staff sets it up again).
 - Passkeys belong to one domain (`ATTENDANCE_RP_ID`, default = host of `ATTENDANCE_SCAN_BASE_URL`). Moving to a new domain later means staff set up passkeys again.
 - Tests: `cd server && npm run test:attendance` (uses a software authenticator; no database needed).
