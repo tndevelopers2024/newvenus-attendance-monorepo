@@ -49,3 +49,46 @@ Added as one new tab. Nothing else in the CRM changed behaviour.
 Code: `server/attendance/` (mounted at `/api/attendance`), `client/src/pages/admin/attendance/`, `client/src/pages/attendance/StaffScan.jsx`, `client/src/services/attendanceApi.js`.
 Data: separate `attendance_*` MongoDB collections (`attendance_staff`, `attendance_devices`, `attendance_logs`, `attendance_kiosk_tokens`, `attendance_settings`).
 Settings: `ATTENDANCE_*` keys in `server/.env.example`. Set `ATTENDANCE_SCAN_BASE_URL` (or `FRONTEND_URL`) to the client address so the QR opens the right `/scan` page.
+
+## Deploy on Vercel (separate from the live clinic site)
+
+This copy runs on its own Vercel project and its own MongoDB. It never uses the live newvenusclinic.online database.
+
+`vercel.json` at the root sets up two Vercel Services in one project: `client` (Vite, all pages) and `server` (Express, `/api/*`). The browser calls `/api` on the same address.
+
+**Environment variables (Vercel > Settings > Environment Variables, Production):**
+
+| Key | Value |
+| --- | --- |
+| `MONGODB_URI` | The NEW Atlas database, e.g. `mongodb+srv://<user>:<password>@<cluster>/newvenus_attendance?retryWrites=true&w=majority` |
+| `JWT_SECRET` | New random string (not the live site's) |
+| `NODE_ENV` | `production` |
+| `ATTENDANCE_QR_SECRET` | New random string |
+| `ATTENDANCE_SCAN_BASE_URL` | `https://<your-project>.vercel.app` |
+| `FRONTEND_URL` | `https://<your-project>.vercel.app` |
+| `BACKEND_URL` | `https://<your-project>.vercel.app` |
+| `SEED_DEFAULT_PHARMACY` | `false` (skips the built-in pharmacy login whose password is fixed in code) |
+| `VITE_API_URL` | `/api` |
+| `VITE_SOCKET_URL` | `off` |
+| `EMAIL_SERVICE`, `EMAIL_USER`, `EMAIL_PASS` | Only if OTP / forgot-password mails are needed |
+
+Random strings: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+
+Atlas: Network Access must allow `0.0.0.0/0` (Vercel has no fixed IP).
+
+**First admin login** (run on your Mac, against the NEW database):
+
+```
+cd server
+MONGODB_URI='<new atlas uri>' SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='<long password>' \
+SEED_ADMIN_NAME='Your Name' SEED_ADMIN_PHONE=9xxxxxxxxx npm run seed:admin
+```
+
+It prints the database host first. Run it again with `-- --yes` at the end to create the user.
+
+**What doesn't work on Vercel serverless:**
+- Live notifications (Socket.IO): turned off with `VITE_SOCKET_URL=off`; emits on the server do nothing.
+- Uploaded report files: saved to `/tmp`, lost after the request. Needs cloud storage (S3, Cloudinary, Vercel Blob) to keep them.
+- Prescription images read from `server/uploads`: not available.
+- The attendance "too many phone requests" limit is per function instance, not global.
+Nothing else uses timers or cron.

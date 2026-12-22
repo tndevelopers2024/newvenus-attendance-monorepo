@@ -39,8 +39,8 @@ app.use((req, res, next) => {
                       origin.endsWith('.vercel.app') || 
                       origin.includes('vercel.app') ||
                       origin.includes('localhost') ||
-                      origin.endsWith('newvenusclinic.online') ||
-                      (process.env.NODE_ENV === 'development' && origin.startsWith('http://192.168.'));
+                      /^http:\/\/192\.168\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(origin) || // local network dev (phone testing)
+                      origin.endsWith('newvenusclinic.online');
 
     if (isAllowed && origin) {
         // Only set header if NOT already set by Proxy (OpenLiteSpeed/Nginx)
@@ -64,32 +64,53 @@ app.use(morgan('dev'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Ensure uploads directory exists
-const uploadsDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir);
+// Ensure uploads directory exists.
+// On Vercel the code folder is read-only, so uploads go to /tmp (temporary, not kept between requests).
+const uploadsDir = require('./utils/uploadsDir');
+try {
+    if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+    }
+} catch (err) {
+    console.error('Could not create uploads folder:', err.message);
 }
 
 // Serve static files
 app.use('/uploads', express.static(uploadsDir));
 
-// Database connection
-const connectDB = async () => {
-    try {
+// Database connection.
+// One cached connection per process, so Vercel serverless calls reuse it instead of reconnecting.
+const isVercel = Boolean(process.env.VERCEL);
+let dbPromise = null;
+const connectDB = () => {
+    if (dbPromise) return dbPromise;
+    dbPromise = (async () => {
         console.log('Connecting to:', process.env.MONGODB_URI ? process.env.MONGODB_URI.replace(/:([^@]+)@/, ':****@') : 'undefined');
         await mongoose.connect(process.env.MONGODB_URI);
         console.log('MongoDB Connected...');
-        const seedPharmacyUser = require('./utils/seedPharmacy');
-        await seedPharmacyUser();
+        if (process.env.SEED_DEFAULT_PHARMACY !== 'false') {
+            const seedPharmacyUser = require('./utils/seedPharmacy');
+            await seedPharmacyUser();
+        }
         const syncDoctorDrugs = require('./utils/syncDoctorDrugs');
         await syncDoctorDrugs();
-    } catch (err) {
+    })().catch((err) => {
         console.error('Database connection failed:', err.message);
-        process.exit(1);
-    }
+        dbPromise = null;
+        if (!isVercel) process.exit(1);
+        throw err;
+    });
+    return dbPromise;
 };
 
-connectDB();
+connectDB().catch(() => {});
+
+// Wait for the database before handling API calls (matters on a cold serverless start).
+app.use('/api', (req, res, next) => {
+    connectDB().then(() => next()).catch(() => {
+        res.status(503).json({ message: 'Database not reachable. Try again in a moment.' });
+    });
+});
 
 // Basic Route
 app.get('/', (req, res) => {
@@ -109,12 +130,18 @@ const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 app.use(notFound);
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 5003;
-const server = app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+// On Vercel the app is exported and run as a serverless function (no listen, no Socket.IO).
+// Locally / on a normal Node host it listens and starts Socket.IO as before.
+if (!isVercel) {
+    const PORT = process.env.PORT || 5003;
+    const server = app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
 
-const io = require('./socket').init(server);
-io.on('connection', socket => {
-    console.log('Client connected');
-});
+    const io = require('./socket').init(server);
+    io.on('connection', socket => {
+        console.log('Client connected');
+    });
+}
+
+module.exports = app;

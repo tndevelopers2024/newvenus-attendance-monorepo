@@ -12,7 +12,9 @@ module.exports = {
     },
     getIO: () => {
         if (!io) {
-            throw new Error('Socket.io not initialized!');
+            // No Socket.IO server (e.g. Vercel serverless): emits become no-ops instead of errors.
+            const noop = { emit: () => false, to: () => noop, in: () => noop, except: () => noop };
+            return noop;
         }
         return io;
     }

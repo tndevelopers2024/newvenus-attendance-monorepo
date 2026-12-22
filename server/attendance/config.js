@@ -61,7 +61,7 @@ function loadAttendanceConfig(env = process.env) {
         timeZone: String(env.ATTENDANCE_TIMEZONE || 'Asia/Kolkata').trim() || 'Asia/Kolkata',
         // Where the staff /scan page lives (the React client). QR codes point here.
         scanBaseUrl: String(env.ATTENDANCE_SCAN_BASE_URL || env.FRONTEND_URL || '').trim().replace(/\/+$/, ''),
-        trustProxy: parseTrustProxy(env.ATTENDANCE_TRUST_PROXY ?? 'loopback'),
+        trustProxy: parseTrustProxy(env.ATTENDANCE_TRUST_PROXY ?? (env.VERCEL ? '1' : 'loopback')),
         qrRotateSeconds: parsePositiveInt(env.ATTENDANCE_QR_ROTATE_SECONDS, 10),
         qrGraceSeconds: parseNonNegativeInt(env.ATTENDANCE_QR_GRACE_SECONDS, 5),
         qrSecret,
