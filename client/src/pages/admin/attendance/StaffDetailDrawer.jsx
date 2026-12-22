@@ -7,7 +7,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import {
     attendanceAdminApi, attendanceError, formatDateTime, formatMinutes, formatTime,
 } from '../../../services/attendanceApi';
-import { Chip, EventPill, PasskeyPill, PresencePill, StatusPill } from './AttendancePills';
+import { Chip, EventPill, PresencePill, StatusPill } from './AttendancePills';
 
 const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
     const [data, setData] = useState(null);
@@ -185,10 +185,7 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <StatusPill status={d.status} />
-                                                <PasskeyPill device={d} />
                                                 {d.status !== 'approved' && <button type="button" className="ui-btn-soft" onClick={() => deviceAction(d.id, 'approve')}>{d.replacesPhone ? 'Approve & replace' : 'Approve'}</button>}
-                                                {d.status === 'approved' && !d.passkeyExempt && !d.passkeyEnrolled && <button type="button" className="ui-btn-warn" onClick={() => deviceAction(d.id, 'allow-no-passkey')}>Allow without passkey</button>}
-                                                {d.status === 'approved' && d.passkeyEnrolled && <button type="button" className="ui-btn-outline" onClick={() => deviceAction(d.id, 'reset-passkey')}>Reset passkey</button>}
                                                 {d.status !== 'revoked' && <button type="button" className="ui-btn-outline" onClick={() => deviceAction(d.id, 'revoke')}>Revoke</button>}
                                             </div>
                                         </div>
@@ -250,7 +247,7 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
                                 <section className="rounded-xl border border-rose-200 p-4">
                                     <h3 className="text-sm font-bold text-rose-700">Delete permanently</h3>
                                     <p className="text-sm text-muted mt-1">
-                                        Removes {data.staff.fullName}, their phones and passkey. They can't check in any more. Their {data.summary.totalCheckIns + data.summary.totalCheckOuts} attendance records stay in reports, marked "(deleted)". This can't be undone.
+                                        Removes {data.staff.fullName}, and their phones. They can't check in any more. Their {data.summary.totalCheckIns + data.summary.totalCheckOuts} attendance records stay in reports, marked "(deleted)". This can't be undone.
                                     </p>
                                     {!deleteOpen ? (
                                         <button type="button" className="ui-btn-outline text-rose-700! border-rose-200! mt-3" onClick={() => setDeleteOpen(true)}>

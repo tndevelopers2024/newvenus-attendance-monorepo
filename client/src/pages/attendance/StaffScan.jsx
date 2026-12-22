@@ -3,10 +3,7 @@
 // check in / check out automatically. The phone's device token stays in this browser.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
-import {
-    browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthentication, startRegistration,
-} from '@simplewebauthn/browser';
-import { CheckCircle2, Clock, Camera, MapPin, Fingerprint } from 'lucide-react';
+import { CheckCircle2, Clock, Camera, MapPin } from 'lucide-react';
 import {
     attendanceError, attendanceScanApi, deviceTokenStore, formatTime,
 } from '../../services/attendanceApi';
@@ -67,12 +64,6 @@ function requestBrowserLocation() {
     });
 }
 
-function passkeyErrorMessage(err) {
-    if (err?.name === 'NotAllowedError') return 'Fingerprint / face check was cancelled or timed out. Scan the QR again.';
-    if (err?.name === 'InvalidStateError') return 'This phone already has a passkey for attendance.';
-    return err?.message || 'Fingerprint / face check failed.';
-}
-
 const Card = ({ children, className = '' }) => (
     <section className={`bg-white rounded-2xl border border-line shadow-sm p-6 ${className}`}>{children}</section>
 );
@@ -130,42 +121,16 @@ const StaffScan = () => {
 
     useEffect(() => () => stopCamera(), [stopCamera]);
 
-    // One scan: live QR check, then (if this phone has a passkey) the fingerprint / face prompt,
-    // then the phone's location (GPS).
-    const recordScan = useCallback(async (qrToken, current) => {
+    // One scan: live QR check, then the phone's location (GPS).
+    const recordScan = useCallback(async (qrToken) => {
         if (!qrToken) {
             setScanResult({ kind: 'expired' });
             return;
         }
-        if (current?.passkey?.blocked) {
-            setScanResult({ kind: 'error', message: 'Set up fingerprint / face lock below first, then scan the QR again.' });
-            return;
-        }
         setScanResult({ kind: 'recording' });
         try {
-            let body = { qrToken };
-            if (current?.passkey?.needed) {
-                const { data: started } = await attendanceScanApi.checkinStart({ qrToken });
-                const coords = await requestBrowserLocation();
-                if (started.passkeyRequired) {
-                    let assertion;
-                    try {
-                        assertion = await startAuthentication({ optionsJSON: started.options });
-                    } catch (err) {
-                        throw new Error(passkeyErrorMessage(err));
-                    }
-                    body = { passkey: assertion, ...coords };
-                } else {
-                    body = { qrToken, ...coords };
-                }
-                const res = await attendanceScanApi.checkin(body);
-                setScanResult({ kind: 'success', recorded: res.data.recorded, staff: res.data.staff });
-                setStatus((prev) => (prev ? { ...prev, today: res.data.today } : prev));
-                return;
-            }
-
             const coords = await requestBrowserLocation();
-            const res = await attendanceScanApi.checkin({ ...body, ...coords });
+            const res = await attendanceScanApi.checkin({ qrToken, ...coords });
             setScanResult({ kind: 'success', recorded: res.data.recorded, staff: res.data.staff });
             setStatus((prev) => (prev ? { ...prev, today: res.data.today } : prev));
         } catch (err) {
@@ -174,62 +139,9 @@ const StaffScan = () => {
                 setScanResult({ kind: 'expired' });
                 return;
             }
-            if (e.code === 'PASSKEY_SETUP_REQUIRED') {
-                refreshStatus().catch(() => {});
-            }
             setScanResult({ kind: 'error', message: e.message });
         }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-
-    // Passkey set-up on this phone (fingerprint / face / screen lock).
-    const [passkeyBusy, setPasskeyBusy] = useState(false);
-    const [passkeyError, setPasskeyError] = useState('');
-    const [passkeySupported, setPasskeySupported] = useState(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            const ok = browserSupportsWebAuthn() && await platformAuthenticatorIsAvailable().catch(() => false);
-            if (!cancelled) setPasskeySupported(Boolean(ok));
-        })();
-        return () => { cancelled = true; };
-    }, []);
-
-    const setUpPasskey = async () => {
-        setPasskeyError('');
-        setPasskeyBusy(true);
-        try {
-            const { data } = await attendanceScanApi.passkeyOptions();
-            let created;
-            try {
-                created = await startRegistration({ optionsJSON: data.options });
-            } catch (err) {
-                throw new Error(passkeyErrorMessage(err));
-            }
-            const { data: next } = await attendanceScanApi.passkeyVerify(created);
-            setStatus(next);
-            setScanResult(null);
-        } catch (err) {
-            const e = err instanceof Error && !err.response ? { message: err.message } : attendanceError(err);
-            setPasskeyError(e.message);
-        } finally {
-            setPasskeyBusy(false);
-        }
-    };
-
-    const askPasskeyHelp = async () => {
-        setPasskeyError('');
-        setPasskeyBusy(true);
-        try {
-            const { data } = await attendanceScanApi.passkeyHelp();
-            setStatus(data);
-        } catch (err) {
-            setPasskeyError(attendanceError(err).message);
-        } finally {
-            setPasskeyBusy(false);
-        }
-    };
 
     const refreshStatus = useCallback(async () => {
         const { data } = await attendanceScanApi.status();
@@ -245,7 +157,7 @@ const StaffScan = () => {
         (async () => {
             try {
                 const data = await refreshStatus();
-                if (data.state === 'approved' && urlToken) await recordScan(urlToken, data);
+                if (data.state === 'approved' && urlToken) await recordScan(urlToken);
             } catch (err) {
                 setLoadError(attendanceError(err).message);
             } finally {
@@ -297,7 +209,7 @@ const StaffScan = () => {
                             }
                             if (found) {
                                 stopCamera();
-                                await recordScan(found, status);
+                                await recordScan(found);
                                 return;
                             }
                         } catch {
@@ -438,41 +350,6 @@ const StaffScan = () => {
                                 {`Allow location when asked. You must be within ${status.presence?.radiusMeters} m of ${status.presence?.clinicName} when you scan.`}
                             </span>
                         </div>
-
-                        {status.passkey && status.passkey.mode !== 'off' && !status.passkey.exempt && !status.passkey.enrolled && (
-                            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 mt-4">
-                                <div className="flex items-start gap-2 text-sm text-amber-900">
-                                    <Fingerprint className="w-5 h-5 shrink-0" />
-                                    <div>
-                                        <p className="font-semibold">Set up fingerprint / face lock</p>
-                                        <p className="mt-1">
-                                            {status.passkey.mode === 'required'
-                                                ? 'Needed once on this phone before you can check in. Your fingerprint or face never leaves the phone.'
-                                                : 'Recommended. After set-up, every check-in asks for your fingerprint or face.'}
-                                        </p>
-                                    </div>
-                                </div>
-                                {passkeySupported === false ? (
-                                    status.passkey.helpRequested ? (
-                                        <p className="text-sm text-amber-900 mt-3">Request sent. The admin can allow this phone to check in without fingerprint.</p>
-                                    ) : (
-                                        <>
-                                            <p className="text-sm text-amber-900 mt-3">This phone has no fingerprint, face or screen lock that the browser can use. Turn on a screen lock in phone settings and reload, or ask the admin.</p>
-                                            <button type="button" className="ui-btn-outline w-full mt-3" disabled={passkeyBusy} onClick={askPasskeyHelp}>Ask admin to allow this phone</button>
-                                        </>
-                                    )
-                                ) : (
-                                    <button type="button" className="ui-btn-primary w-full h-11! mt-3" disabled={passkeyBusy || passkeySupported === null} onClick={setUpPasskey}>
-                                        <Fingerprint className="w-4 h-4" /> {passkeyBusy ? 'Setting up…' : 'Set up now'}
-                                    </button>
-                                )}
-                                {passkeyError && <div className="mt-3"><Notice>{passkeyError}</Notice></div>}
-                            </div>
-                        )}
-
-                        {status.passkey?.enrolled && !status.passkey.exempt && (
-                            <p className="flex items-center gap-1.5 text-xs text-muted mt-3"><Fingerprint className="w-4 h-4" /> Fingerprint / face lock is on for check-in.</p>
-                        )}
 
                         {scanResult?.kind === 'error' && <div className="mt-4"><Notice>{scanResult.message}</Notice></div>}
 

@@ -41,31 +41,10 @@ function loadAttendanceConfig(env = process.env) {
         qrSecret = crypto.randomBytes(32).toString('hex');
     }
 
-    // Passkey (fingerprint / face lock) on check-in.
-    //   required (default): an approved phone must set up a passkey before it can check in,
-    //                       unless the admin marks that phone "Allowed without passkey".
-    //   optional: phones with a passkey must use it; phones without one can still check in.
-    //   off: no passkeys.
-    const modeRaw = String(env.ATTENDANCE_PASSKEY_MODE || 'required').trim().toLowerCase();
-    const passkeyMode = ['required', 'optional', 'off'].includes(modeRaw) ? modeRaw : 'required';
     const scanBaseUrl = String(env.ATTENDANCE_SCAN_BASE_URL || env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
-    let baseHost = '';
-    try { baseHost = scanBaseUrl ? new URL(scanBaseUrl).hostname : ''; } catch { baseHost = ''; }
-    const rpId = String(env.ATTENDANCE_RP_ID || baseHost || (isProduction ? '' : 'localhost')).trim().toLowerCase();
-    const extraOrigins = String(env.ATTENDANCE_RP_ORIGINS || '')
-        .split(/[\s,;]+/).map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
-    const rpOrigins = [...new Set([
-        ...(scanBaseUrl ? [scanBaseUrl] : []),
-        ...extraOrigins,
-        ...(isProduction ? [] : ['http://localhost:5173', 'http://localhost:4173']),
-    ])];
 
     return {
         nodeEnv,
-        passkeyMode,
-        rpId,
-        rpName: String(env.ATTENDANCE_RP_NAME || 'New Venus Clinic Attendance').trim(),
-        rpOrigins,
         isProduction,
         timeZone: String(env.ATTENDANCE_TIMEZONE || 'Asia/Kolkata').trim() || 'Asia/Kolkata',
         // Where the staff /scan page lives (the React client). QR codes point here.

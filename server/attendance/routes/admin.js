@@ -3,7 +3,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const QRCode = require('qrcode');
-const { AttendanceLog, Device, Passkey, Staff } = require('../models');
+const { AttendanceLog, Device, Staff } = require('../models');
 const {
     canDeleteStaff, cleanText, csvCell, deleteConfirmMatches, formatLocalDate, normalizeIndianMobile,
 } = require('../utils/helpers');
@@ -41,20 +41,13 @@ function serializeDevice(doc, extras = {}) {
         reviewedAt: doc.reviewedAt ?? null,
         createdAt: doc.createdAt,
         lastSeenAt: doc.lastSeenAt,
-        passkeyEnrolled: Boolean(extras.passkeyIds && extras.passkeyIds.has(String(doc._id))),
-        passkeyExempt: Boolean(doc.passkeyExempt),
-        passkeyHelpRequested: Boolean(doc.passkeyHelpRequestedAt),
         // For a pending phone: the staff member's phone that approving this one would replace.
         replacesPhone: extras.activeByStaff ? (extras.activeByStaff.get(String(doc._id)) || null) : null,
     };
 }
 
-// Adds passkey status and "replaces active phone" info for a list of phones.
+// Adds "replaces active phone" info for a list of phones.
 async function deviceExtras(docs) {
-    const ids = docs.map((d) => d._id);
-    const passkeys = ids.length ? await Passkey.find({ deviceId: { $in: ids } }).select('deviceId') : [];
-    const passkeyIds = new Set(passkeys.map((p) => String(p.deviceId)));
-
     const activeByStaff = new Map();
     const pending = docs.filter((d) => d.status === 'pending');
     if (pending.length) {
@@ -81,7 +74,7 @@ async function deviceExtras(docs) {
             }
         }
     }
-    return { passkeyIds, activeByStaff };
+    return { activeByStaff };
 }
 
 async function serializeDevices(docs) {
@@ -102,7 +95,6 @@ function serializeLog(doc) {
         accuracyMeters: doc.accuracyMeters ?? null,
         latitude: doc.latitude ?? null,
         longitude: doc.longitude ?? null,
-        passkeyUsed: Boolean(doc.passkeyUsed),
         recordedAt: doc.recordedAt,
         localDate: doc.localDate,
         employeeCode: staff?.employeeCode ?? doc.deletedStaff?.employeeCode ?? '—',
@@ -231,7 +223,7 @@ function createAdminRouter(config) {
 
     router.post('/devices/:id/:action', async (req, res) => {
         const { id, action } = req.params;
-        if (!['approve', 'revoke', 'pending', 'allow-no-passkey', 'require-passkey', 'reset-passkey'].includes(action)) {
+        if (!['approve', 'revoke', 'pending'].includes(action)) {
             return res.status(404).json({ error: 'Unknown device action.' });
         }
         if (!isValidObjectId(id)) {
@@ -272,27 +264,6 @@ function createAdminRouter(config) {
             device.staffId = staffId;
             device.status = 'approved';
             device.reviewNote = reviewNote ?? 'Approved via admin dashboard';
-        } else if (action === 'allow-no-passkey' || action === 'require-passkey' || action === 'reset-passkey') {
-            if (device.status !== 'approved') {
-                return res.status(400).json({ error: 'Approve this phone first.' });
-            }
-            if (action === 'allow-no-passkey') {
-                device.passkeyExempt = true;
-                device.passkeyExemptBy = req.user._id;
-                device.passkeyExemptAt = new Date();
-                device.passkeyHelpRequestedAt = null;
-            } else if (action === 'require-passkey') {
-                device.passkeyExempt = false;
-                device.passkeyExemptBy = null;
-                device.passkeyExemptAt = null;
-            } else {
-                await Passkey.deleteMany({ deviceId: device._id });
-            }
-            await device.save();
-            const updated = await Device.findById(device._id)
-                .populate('staffId', 'employeeCode fullName mobileNumber department')
-                .populate('reviewedBy', 'name');
-            return res.json({ device: (await serializeDevices([updated]))[0] });
         } else if (action === 'revoke') {
             device.status = 'revoked';
             device.reviewNote = reviewNote ?? 'Revoked via admin dashboard';
@@ -314,10 +285,6 @@ function createAdminRouter(config) {
                 old.reviewNote = `Replaced by new phone ${device.pairingCode}`;
                 old.reviewedBy = req.user._id;
                 old.reviewedAt = new Date();
-                old.webauthnChallenge = null;
-                old.webauthnChallengeType = null;
-                old.webauthnChallengeExpiresAt = null;
-                old.webauthnQrTokenId = null;
                 await old.save();
                 replaced.push(old.pairingCode);
             }
@@ -540,7 +507,7 @@ function createAdminRouter(config) {
         });
     });
 
-    // Permanent delete: removes the staff member, their phones and passkeys. Attendance history is
+    // Permanent delete: removes the staff member and their phones. Attendance history is
     // kept: each record gets a copy of the name and employee code, so reports still show who it was.
     // Superadmin only, and the request must carry the employee code or full name typed by the admin.
     router.delete('/staff/:id', async (req, res) => {
@@ -577,22 +544,18 @@ function createAdminRouter(config) {
                 },
             }
         );
-        const [passkeys, phones] = await Promise.all([
-            Passkey.deleteMany({ $or: [{ staffId: staff._id }, { deviceId: { $in: deviceIds } }] }),
-            Device.deleteMany({ _id: { $in: deviceIds } }),
-        ]);
+        const phones = await Device.deleteMany({ _id: { $in: deviceIds } });
         await Staff.deleteOne({ _id: staff._id });
 
         const counts = {
             attendanceRecordsKept: logs.modifiedCount || 0,
             phones: phones.deletedCount || 0,
-            passkeys: passkeys.deletedCount || 0,
         };
         await logAction({
             user: req.user,
             action: 'Delete Staff (Attendance)',
             resource: 'Staff Attendance',
-            details: `Permanently deleted staff ${staff.employeeCode} (${staff.fullName}): ${counts.phones} phones, ${counts.passkeys} passkeys removed; ${counts.attendanceRecordsKept} attendance records kept`,
+            details: `Permanently deleted staff ${staff.employeeCode} (${staff.fullName}): ${counts.phones} phones removed; ${counts.attendanceRecordsKept} attendance records kept`,
             req,
         });
         return res.json({ deleted: { employeeCode: staff.employeeCode, fullName: staff.fullName }, counts });
@@ -808,7 +771,6 @@ function createAdminRouter(config) {
             'Presence method',
             'Client IP',
             'Distance (m)',
-            'Passkey',
             'Phone label',
         ];
         const lines = [header.map(csvCell).join(',')];
@@ -825,7 +787,6 @@ function createAdminRouter(config) {
                     row.presenceMethod,
                     row.clientIp,
                     row.distanceMeters ?? '',
-                    row.passkeyUsed ? 'yes' : 'no',
                     row.deviceLabel,
                 ]
                     .map(csvCell)

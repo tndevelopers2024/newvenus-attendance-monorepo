@@ -93,13 +93,10 @@ It prints the database host first. Run it again with `-- --yes` at the end to cr
 - The attendance "too many phone requests" limit is per function instance, not global.
 Nothing else uses timers or cron.
 
-## One phone per staff + passkey check-in
+## One phone per staff
 
 - **One active phone per staff.** Approving a new phone for a staff member revokes their old phone ("Replaced by new phone NV-XXXX"). The approvals list warns "Replaces active phone …" and the button reads "Approve & replace". Lost phone: staff registers the new phone with the same employee code, shows it at reception, admin matches the pairing code and approves. Attendance history stays with the staff, not the phone.
-- **Passkey (fingerprint / face / screen lock).** After approval the staff page asks to "Set up fingerprint / face lock" once. Every check-in then needs: live QR (checked at the start), the passkey signature from that same phone, and the GPS check. A second phone or an incognito tab has no passkey, so it can't check in for someone else.
-- **Default `ATTENDANCE_PASSKEY_MODE=required`.** A phone without a passkey can't check in. If the phone has no fingerprint/face/screen lock, the staff taps "Ask admin to allow this phone"; the admin sees "Asks: no fingerprint" and can press "Allow without passkey" for that phone only. Admin can also "Reset passkey" (staff sets it up again).
-- Passkeys belong to one domain (`ATTENDANCE_RP_ID`, default = host of `ATTENDANCE_SCAN_BASE_URL`). Moving to a new domain later means staff set up passkeys again.
-- Tests: `cd server && npm run test:attendance` (uses a software authenticator; no database needed).
+- Tests: `cd server && npm run test:attendance` (no database needed).
 
 ### Deleting staff
-Staff drawer > "Delete permanently" (superadmin only). Type the employee code to confirm. It removes the staff record, their phones and passkey, and writes a line in Audit Logs. Attendance history is kept: each record keeps a copy of the name and employee code and shows as "Name (deleted)" in reports and CSV. The same employee code can be added again later.
+Staff drawer > "Delete permanently" (superadmin only). Type the employee code to confirm. It removes the staff record, their phones, and writes a line in Audit Logs. Attendance history is kept: each record keeps a copy of the name and employee code and shows as "Name (deleted)" in reports and CSV. The same employee code can be added again later.

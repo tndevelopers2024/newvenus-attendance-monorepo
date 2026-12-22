@@ -28,14 +28,6 @@ export const PresencePill = ({ method, distanceMeters }) => {
     return <Chip tone="blue">GPS{suffix}</Chip>;
 };
 
-export const PasskeyPill = ({ device }) => {
-    if (device.status !== 'approved') return null;
-    if (device.passkeyExempt) return <Chip tone="amber">No passkey (allowed)</Chip>;
-    if (device.passkeyEnrolled) return <Chip tone="green">Passkey on</Chip>;
-    if (device.passkeyHelpRequested) return <Chip tone="red">Asks: no fingerprint</Chip>;
-    return <Chip>Passkey not set up</Chip>;
-};
-
 export const ReplacesNote = ({ device }) => (
     device.status === 'pending' && device.replacesPhone ? (
         <span className="block text-xs font-semibold text-amber-700 mt-0.5">

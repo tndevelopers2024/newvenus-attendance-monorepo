@@ -1,7 +1,7 @@
 // Public staff routes used by the /scan page on staff phones. No CRM login here:
 // each phone holds its own device token (kept in the phone's browser storage and sent in the body).
 const express = require('express');
-const { AttendanceLog, Device, KioskToken, Passkey, Staff } = require('../models');
+const { AttendanceLog, Device, KioskToken, Staff } = require('../models');
 const {
     cleanText,
     extractLiveQrToken,
@@ -12,15 +12,6 @@ const {
 } = require('../utils/helpers');
 const { evaluatePresence, getClientIp, isLocationConfigured } = require('../utils/presence');
 const { generateUniquePairingCode, getOrCreateClinicSettings } = require('../utils/service');
-const {
-    passkeyState,
-    saveChallenge,
-    takeChallenge,
-    buildRegistrationOptions,
-    checkRegistration,
-    buildAuthenticationOptions,
-    checkAuthentication,
-} = require('../utils/passkey');
 
 const DOUBLE_SCAN_GUARD_MS = 2 * 60 * 1000;
 const REGISTER_WINDOW_MS = 60 * 60 * 1000;
@@ -114,8 +105,6 @@ async function buildStatusPayload(req, device, config) {
             roleTitle: staff.roleTitle || '',
         };
         payload.today = await getTodaySummary(staff._id, config);
-        const hasPasskey = Boolean(await Passkey.exists({ deviceId: device._id, staffId: staff._id }));
-        payload.passkey = passkeyState(device, config, hasPasskey);
     } else if (device.status === 'approved') {
         payload.state = 'inactive';
     }
@@ -161,11 +150,6 @@ async function findLiveKioskToken(rawQr, config) {
     }
     return { kioskDoc };
 }
-
-const PASSKEY_SETUP_ERROR = {
-    error: 'Set up fingerprint / face lock on this phone before checking in.',
-    code: 'PASSKEY_SETUP_REQUIRED',
-};
 
 function createScanRouter(config) {
     const router = express.Router();
@@ -221,74 +205,14 @@ function createScanRouter(config) {
         return res.status(201).json({ ...payload, deviceToken: rawToken });
     });
 
-    // Step 1 of a check-in when the phone has a passkey: checks the live QR now and returns a
-    // one-time passkey challenge tied to that QR. The fingerprint prompt can then take a few
-    // seconds without the QR expiring.
-    router.post('/checkin/start', async (req, res) => {
+    router.post('/checkin', async (req, res) => {
         const ok = await approvedDeviceOrFail(req, res);
         if (!ok) return undefined;
         const { device, staff } = ok;
 
         const qr = await findLiveKioskToken(req.body?.qrToken, config);
         if (qr.error) return res.status(qr.error.status).json(qr.error);
-
-        const passkey = await Passkey.findOne({ deviceId: device._id, staffId: staff._id });
-        const state = passkeyState(device, config, Boolean(passkey));
-        if (state.blocked) return res.status(403).json(PASSKEY_SETUP_ERROR);
-        if (!state.needed) return res.json({ passkeyRequired: false });
-        if (!state.configured) {
-            return res.status(503).json({ error: 'Passkey check is not set up on the server.', code: 'PASSKEY_NOT_CONFIGURED' });
-        }
-
-        const options = await buildAuthenticationOptions(config, { credentialIds: [passkey.credentialId] });
-        saveChallenge(device, 'checkin', options.challenge, qr.kioskDoc._id);
-        await device.save();
-        return res.json({ passkeyRequired: true, options });
-    });
-
-    router.post('/checkin', async (req, res) => {
-        const ok = await approvedDeviceOrFail(req, res);
-        if (!ok) return undefined;
-        const { device, staff } = ok;
-
-        const passkey = await Passkey.findOne({ deviceId: device._id, staffId: staff._id });
-        const state = passkeyState(device, config, Boolean(passkey));
-        if (state.blocked) return res.status(403).json(PASSKEY_SETUP_ERROR);
-
-        let kioskDoc;
-        let passkeyUsed = false;
-        if (state.needed) {
-            const pending = takeChallenge(device, 'checkin');
-            await device.save();
-            if (!pending || !req.body?.passkey) {
-                return res.status(400).json({ error: 'Fingerprint check timed out. Scan the live QR again.', code: 'PASSKEY_CHALLENGE_EXPIRED' });
-            }
-            let verified = null;
-            try {
-                verified = await checkAuthentication(config, {
-                    response: req.body.passkey,
-                    expectedChallenge: pending.challenge,
-                    passkey,
-                });
-            } catch (err) {
-                verified = null;
-            }
-            if (!verified) {
-                return res.status(403).json({ error: 'Fingerprint / face check failed on this phone. Try again.', code: 'PASSKEY_FAILED' });
-            }
-            passkey.counter = verified.newCounter;
-            passkey.lastUsedAt = new Date();
-            await passkey.save();
-            kioskDoc = await KioskToken.findById(pending.qrTokenId);
-            if (!kioskDoc) {
-                return res.status(400).json({ error: 'This QR has expired. Scan the live QR shown now.', code: 'QR_INVALID_OR_EXPIRED' });
-            }
-            passkeyUsed = true;
-        } else {
-            const qr = await findLiveKioskToken(req.body?.qrToken, config);
-            if (qr.error) return res.status(qr.error.status).json(qr.error);
-            kioskDoc = qr.kioskDoc;
-        }
+        const { kioskDoc } = qr;
 
         const settings = await getOrCreateClinicSettings(config);
         const presence = evaluatePresence({
@@ -335,7 +259,6 @@ function createScanRouter(config) {
             accuracyMeters: presence.accuracyMeters,
             latitude: presence.latitude,
             longitude: presence.longitude,
-            passkeyUsed,
             recordedAt: now,
             localDate: today,
         });
@@ -349,71 +272,11 @@ function createScanRouter(config) {
                 eventType: record.eventType,
                 presenceMethod: record.presenceMethod,
                 distanceMeters: record.distanceMeters,
-                passkeyUsed: record.passkeyUsed,
                 recordedAt: record.recordedAt,
             },
             staff: { employeeCode: staff.employeeCode, fullName: staff.fullName, department: staff.department },
             today: await getTodaySummary(staff._id, config),
         });
-    });
-
-    // Passkey set-up on an approved phone: step 1, options for the phone's fingerprint / face lock.
-    router.post('/passkey/register/options', async (req, res) => {
-        const ok = await approvedDeviceOrFail(req, res);
-        if (!ok) return undefined;
-        const { device, staff } = ok;
-        const state = passkeyState(device, config, false);
-        if (state.mode === 'off') return res.status(400).json({ error: 'Passkeys are turned off.', code: 'PASSKEY_OFF' });
-        if (!state.configured) {
-            return res.status(503).json({ error: 'Passkey check is not set up on the server.', code: 'PASSKEY_NOT_CONFIGURED' });
-        }
-        const existing = await Passkey.find({ deviceId: device._id }).select('credentialId');
-        const options = await buildRegistrationOptions(config, {
-            staff,
-            existingCredentialIds: existing.map((p) => p.credentialId),
-        });
-        saveChallenge(device, 'register', options.challenge);
-        await device.save();
-        return res.json({ options });
-    });
-
-    // Step 2: verify what the phone created and keep it as this phone's one passkey.
-    router.post('/passkey/register/verify', async (req, res) => {
-        const ok = await approvedDeviceOrFail(req, res);
-        if (!ok) return undefined;
-        const { device, staff } = ok;
-        const pending = takeChallenge(device, 'register');
-        await device.save();
-        if (!pending || !req.body?.response) {
-            return res.status(400).json({ error: 'Set-up timed out. Try again.', code: 'PASSKEY_CHALLENGE_EXPIRED' });
-        }
-        let info = null;
-        try {
-            info = await checkRegistration(config, { response: req.body.response, expectedChallenge: pending.challenge });
-        } catch (err) {
-            info = null;
-        }
-        if (!info) {
-            return res.status(400).json({ error: 'Could not set up fingerprint / face lock. Try again.', code: 'PASSKEY_SETUP_FAILED' });
-        }
-        if (await Passkey.exists({ credentialId: info.credentialId, deviceId: { $ne: device._id } })) {
-            return res.status(409).json({ error: 'This passkey is already linked to another phone.', code: 'PASSKEY_IN_USE' });
-        }
-        await Passkey.deleteMany({ deviceId: device._id });
-        await Passkey.create({ deviceId: device._id, staffId: staff._id, ...info });
-        device.passkeyHelpRequestedAt = null;
-        await device.save();
-        return res.status(201).json(await buildStatusPayload(req, device, config));
-    });
-
-    // The phone has no fingerprint / face lock: ask the admin for an exception (never automatic).
-    router.post('/passkey/help', async (req, res) => {
-        const ok = await approvedDeviceOrFail(req, res);
-        if (!ok) return undefined;
-        const { device } = ok;
-        device.passkeyHelpRequestedAt = new Date();
-        await device.save();
-        return res.json(await buildStatusPayload(req, device, config));
     });
 
     return router;

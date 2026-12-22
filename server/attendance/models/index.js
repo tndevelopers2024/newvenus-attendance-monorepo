@@ -30,16 +30,6 @@ const deviceSchema = new Schema(
         reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
         reviewedAt: { type: Date, default: null },
         lastSeenAt: { type: Date, default: Date.now },
-        // Passkey state for this phone.
-        passkeyExempt: { type: Boolean, default: false },
-        passkeyExemptBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
-        passkeyExemptAt: { type: Date, default: null },
-        passkeyHelpRequestedAt: { type: Date, default: null },
-        // One pending WebAuthn challenge at a time (kept in the DB so it works on serverless).
-        webauthnChallenge: { type: String, default: null },
-        webauthnChallengeType: { type: String, enum: ['register', 'checkin', null], default: null },
-        webauthnChallengeExpiresAt: { type: Date, default: null },
-        webauthnQrTokenId: { type: Schema.Types.ObjectId, ref: 'AttendanceKioskToken', default: null },
     },
     { timestamps: true, collection: 'attendance_devices' }
 );
@@ -83,7 +73,6 @@ const logSchema = new Schema(
         accuracyMeters: { type: Number, default: null },
         latitude: { type: Number, default: null },
         longitude: { type: Number, default: null },
-        passkeyUsed: { type: Boolean, default: false },
         // Filled in when the staff member is deleted, so their history still shows who it was.
         deletedStaff: {
             type: new Schema({
@@ -103,22 +92,6 @@ const logSchema = new Schema(
 );
 logSchema.index({ staffId: 1, localDate: 1 });
 
-// A passkey (WebAuthn credential) set up on one approved phone. One per phone.
-const passkeySchema = new Schema(
-    {
-        deviceId: { type: Schema.Types.ObjectId, ref: 'AttendanceDevice', required: true, index: true },
-        staffId: { type: Schema.Types.ObjectId, ref: 'AttendanceStaff', required: true, index: true },
-        credentialId: { type: String, required: true, unique: true }, // base64url
-        publicKey: { type: String, required: true }, // base64url COSE key
-        counter: { type: Number, default: 0 },
-        transports: { type: [String], default: [] },
-        deviceType: { type: String, default: '' },
-        backedUp: { type: Boolean, default: false },
-        lastUsedAt: { type: Date, default: null },
-    },
-    { timestamps: true, collection: 'attendance_passkeys' }
-);
-
 const model = (name, schema) => mongoose.models[name] || mongoose.model(name, schema);
 
 module.exports = {
@@ -127,5 +100,4 @@ module.exports = {
     KioskToken: model('AttendanceKioskToken', kioskTokenSchema),
     ClinicSettings: model('AttendanceSettings', settingsSchema),
     AttendanceLog: model('AttendanceLog', logSchema),
-    Passkey: model('AttendancePasskey', passkeySchema),
 };
