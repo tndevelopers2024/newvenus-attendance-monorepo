@@ -36,6 +36,7 @@ export const attendanceAdminApi = {
     addStaff: (data) => api.post('/attendance/admin/staff', data),
     staffDetail: (id) => api.get(`/attendance/admin/staff/${id}/detail`),
     updateStaff: (id, data) => api.patch(`/attendance/admin/staff/${id}`, data),
+    deleteStaff: (id, confirm) => api.delete(`/attendance/admin/staff/${id}`, { data: { confirm } }),
     daily: (params) => api.get('/attendance/admin/attendance/daily', { params }),
     logs: (params) => api.get('/attendance/admin/attendance', { params }),
     csv: (params) => api.get('/attendance/admin/attendance.csv', { params, responseType: 'blob' }),

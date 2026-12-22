@@ -174,3 +174,15 @@ test('passkey: stored public key round-trips as base64url', async () => {
     const { info } = await enroll(makeAuthenticator(config.rpId));
     assert.ok(isoBase64URL.isBase64URL(info.publicKey));
 });
+
+test('staff delete: superadmin only, typed confirm must match code or name', () => {
+    assert.equal(helpers.canDeleteStaff({ role: 'superadmin' }), true);
+    assert.equal(helpers.canDeleteStaff({ role: 'admin' }), false);
+    assert.equal(helpers.canDeleteStaff(null), false);
+    const st = { employeeCode: 'NV-001', fullName: 'Mohana Venkatesh' };
+    assert.equal(helpers.deleteConfirmMatches(st, 'nv-001'), true);
+    assert.equal(helpers.deleteConfirmMatches(st, '  mohana   venkatesh '), true);
+    assert.equal(helpers.deleteConfirmMatches(st, 'NV-002'), false);
+    assert.equal(helpers.deleteConfirmMatches(st, ''), false);
+    assert.equal(helpers.deleteConfirmMatches(st, undefined), false);
+});

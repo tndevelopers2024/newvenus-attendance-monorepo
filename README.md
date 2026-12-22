@@ -100,3 +100,6 @@ Nothing else uses timers or cron.
 - **Default `ATTENDANCE_PASSKEY_MODE=required`.** A phone without a passkey can't check in. If the phone has no fingerprint/face/screen lock, the staff taps "Ask admin to allow this phone"; the admin sees "Asks: no fingerprint" and can press "Allow without passkey" for that phone only. Admin can also "Reset passkey" (staff sets it up again).
 - Passkeys belong to one domain (`ATTENDANCE_RP_ID`, default = host of `ATTENDANCE_SCAN_BASE_URL`). Moving to a new domain later means staff set up passkeys again.
 - Tests: `cd server && npm run test:attendance` (uses a software authenticator; no database needed).
+
+### Deleting staff
+Staff drawer > "Delete permanently" (superadmin only). Type the employee code to confirm. It removes the staff record, their phones and passkey, and writes a line in Audit Logs. Attendance history is kept: each record keeps a copy of the name and employee code and shows as "Name (deleted)" in reports and CSV. The same employee code can be added again later.

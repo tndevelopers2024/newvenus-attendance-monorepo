@@ -84,6 +84,18 @@ const logSchema = new Schema(
         latitude: { type: Number, default: null },
         longitude: { type: Number, default: null },
         passkeyUsed: { type: Boolean, default: false },
+        // Filled in when the staff member is deleted, so their history still shows who it was.
+        deletedStaff: {
+            type: new Schema({
+                id: String,
+                employeeCode: String,
+                fullName: String,
+                department: String,
+                mobileNumber: String,
+                deletedAt: Date,
+            }, { _id: false }),
+            default: null,
+        },
         recordedAt: { type: Date, required: true, default: Date.now, index: true },
         localDate: { type: String, required: true, index: true },
     },

@@ -4,7 +4,10 @@ const express = require('express');
 const mongoose = require('mongoose');
 const QRCode = require('qrcode');
 const { AttendanceLog, Device, Passkey, Staff } = require('../models');
-const { cleanText, csvCell, formatLocalDate, normalizeIndianMobile } = require('../utils/helpers');
+const {
+    canDeleteStaff, cleanText, csvCell, deleteConfirmMatches, formatLocalDate, normalizeIndianMobile,
+} = require('../utils/helpers');
+const { logAction } = require('../../utils/logger');
 const {
     getOrCreateActiveKioskToken,
     getOrCreateClinicSettings,
@@ -102,10 +105,11 @@ function serializeLog(doc) {
         passkeyUsed: Boolean(doc.passkeyUsed),
         recordedAt: doc.recordedAt,
         localDate: doc.localDate,
-        employeeCode: staff?.employeeCode ?? '—',
-        staffName: staff?.fullName ?? 'Removed staff',
-        mobileNumber: staff?.mobileNumber || '',
-        department: staff?.department ?? '—',
+        employeeCode: staff?.employeeCode ?? doc.deletedStaff?.employeeCode ?? '—',
+        staffName: staff?.fullName ?? (doc.deletedStaff ? `${doc.deletedStaff.fullName} (deleted)` : 'Removed staff'),
+        mobileNumber: staff?.mobileNumber || doc.deletedStaff?.mobileNumber || '',
+        department: staff?.department ?? doc.deletedStaff?.department ?? '—',
+        staffDeleted: !staff && Boolean(doc.deletedStaff),
         deviceLabel: device?.deviceLabel ?? 'Removed phone',
         pairingCode: device?.pairingCode ?? null,
     };
@@ -536,6 +540,64 @@ function createAdminRouter(config) {
         });
     });
 
+    // Permanent delete: removes the staff member, their phones and passkeys. Attendance history is
+    // kept: each record gets a copy of the name and employee code, so reports still show who it was.
+    // Superadmin only, and the request must carry the employee code or full name typed by the admin.
+    router.delete('/staff/:id', async (req, res) => {
+        if (!canDeleteStaff(req.user)) {
+            return res.status(403).json({ error: 'Only a superadmin can delete staff permanently.' });
+        }
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(404).json({ error: 'Staff member not found.' });
+        }
+        const staff = await Staff.findById(req.params.id);
+        if (!staff) {
+            return res.status(404).json({ error: 'Staff member not found.' });
+        }
+        if (!deleteConfirmMatches(staff, req.body?.confirm)) {
+            return res.status(400).json({ error: `Type ${staff.employeeCode} to confirm.`, code: 'CONFIRM_MISMATCH' });
+        }
+
+        const devices = await Device.find({
+            $or: [{ staffId: staff._id }, { staffId: null, requestedCode: staff.employeeCode }],
+        }).select('_id');
+        const deviceIds = devices.map((d) => d._id);
+        const logs = await AttendanceLog.updateMany(
+            { staffId: staff._id },
+            {
+                $set: {
+                    deletedStaff: {
+                        id: String(staff._id),
+                        employeeCode: staff.employeeCode,
+                        fullName: staff.fullName,
+                        department: staff.department,
+                        mobileNumber: staff.mobileNumber || '',
+                        deletedAt: new Date(),
+                    },
+                },
+            }
+        );
+        const [passkeys, phones] = await Promise.all([
+            Passkey.deleteMany({ $or: [{ staffId: staff._id }, { deviceId: { $in: deviceIds } }] }),
+            Device.deleteMany({ _id: { $in: deviceIds } }),
+        ]);
+        await Staff.deleteOne({ _id: staff._id });
+
+        const counts = {
+            attendanceRecordsKept: logs.modifiedCount || 0,
+            phones: phones.deletedCount || 0,
+            passkeys: passkeys.deletedCount || 0,
+        };
+        await logAction({
+            user: req.user,
+            action: 'Delete Staff (Attendance)',
+            resource: 'Staff Attendance',
+            details: `Permanently deleted staff ${staff.employeeCode} (${staff.fullName}): ${counts.phones} phones, ${counts.passkeys} passkeys removed; ${counts.attendanceRecordsKept} attendance records kept`,
+            req,
+        });
+        return res.json({ deleted: { employeeCode: staff.employeeCode, fullName: staff.fullName }, counts });
+    });
+
     router.patch('/staff/:id', async (req, res) => {
         if (!isValidObjectId(req.params.id)) {
             return res.status(404).json({ error: 'Staff member not found.' });
@@ -605,7 +667,8 @@ function createAdminRouter(config) {
         const groups = new Map();
         for (const doc of docs) {
             const staff = doc.staffId && typeof doc.staffId === 'object' ? doc.staffId : null;
-            const staffId = staff ? String(staff._id) : 'removed';
+            const gone = !staff ? doc.deletedStaff : null;
+            const staffId = staff ? String(staff._id) : gone?.id ? `deleted-${gone.id}` : 'removed';
             const key = `${doc.localDate}__${staffId}`;
 
             if (!groups.has(key)) {
@@ -613,10 +676,10 @@ function createAdminRouter(config) {
                     key,
                     date: doc.localDate,
                     staffId: staff ? String(staff._id) : null,
-                    employeeCode: staff?.employeeCode ?? '—',
-                    staffName: staff?.fullName ?? 'Removed staff',
-                    mobileNumber: staff?.mobileNumber || '',
-                    department: staff?.department ?? '—',
+                    employeeCode: staff?.employeeCode ?? gone?.employeeCode ?? '—',
+                    staffName: staff?.fullName ?? (gone ? `${gone.fullName} (deleted)` : 'Removed staff'),
+                    mobileNumber: staff?.mobileNumber || gone?.mobileNumber || '',
+                    department: staff?.department ?? gone?.department ?? '—',
                     sessions: [],
                     openSession: null,
                     methods: new Set(),

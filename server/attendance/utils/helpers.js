@@ -59,7 +59,21 @@ function formatLocalDate(date, timeZone) {
     return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+// Permanent staff delete: only a superadmin, and only after typing the staff's
+// employee code or full name exactly (case and extra spaces ignored).
+function canDeleteStaff(user) {
+    return Boolean(user && user.role === 'superadmin');
+}
+
+function deleteConfirmMatches(staff, typed) {
+    const norm = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const t = norm(typed);
+    return Boolean(t) && (t === norm(staff.employeeCode) || t === norm(staff.fullName));
+}
+
 module.exports = {
+    canDeleteStaff,
+    deleteConfirmMatches,
     hashToken,
     generateOpaqueToken,
     generatePairingCode,

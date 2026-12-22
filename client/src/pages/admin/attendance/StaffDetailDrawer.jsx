@@ -1,8 +1,9 @@
 // Side drawer with one staff member's attendance history, phones and profile.
 import { useCallback, useEffect, useState } from 'react';
-import { X, Pencil } from 'lucide-react';
+import { X, Pencil, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AppLoader from '../../../components/shared/AppLoader';
+import { useAuth } from '../../../contexts/AuthContext';
 import {
     attendanceAdminApi, attendanceError, formatDateTime, formatMinutes, formatTime,
 } from '../../../services/attendanceApi';
@@ -15,6 +16,11 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
     const [editing, setEditing] = useState(false);
     const [form, setForm] = useState(null);
     const [saving, setSaving] = useState(false);
+    const { user } = useAuth();
+    const isSuperadmin = user?.role === 'superadmin';
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [deleteText, setDeleteText] = useState('');
+    const [deleting, setDeleting] = useState(false);
 
     const load = useCallback(async () => {
         setError('');
@@ -33,7 +39,24 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
         }
     }, [staffId]);
 
-    useEffect(() => { setEditing(false); load(); }, [load]);
+    useEffect(() => { setEditing(false); setDeleteOpen(false); setDeleteText(''); load(); }, [load]);
+
+    const deleteStaff = async () => {
+        setDeleting(true);
+        try {
+            const { data: res } = await attendanceAdminApi.deleteStaff(staffId, deleteText);
+            toast.success(`${res.deleted.fullName} deleted. ${res.counts.attendanceRecordsKept} attendance records kept.`);
+            await onChanged?.();
+            onClose();
+        } catch (err) {
+            toast.error(attendanceError(err).message);
+        } finally {
+            setDeleting(false);
+        }
+    };
+
+    const deleteReady = data && deleteText.trim()
+        && [data.staff.employeeCode, data.staff.fullName].some((v) => v.trim().toLowerCase() === deleteText.replace(/\s+/g, ' ').trim().toLowerCase());
 
     useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -222,6 +245,31 @@ const StaffDetailDrawer = ({ staffId, onClose, onChanged }) => {
                                     </table>
                                 </div>
                             </section>
+
+                            {isSuperadmin && (
+                                <section className="rounded-xl border border-rose-200 p-4">
+                                    <h3 className="text-sm font-bold text-rose-700">Delete permanently</h3>
+                                    <p className="text-sm text-muted mt-1">
+                                        Removes {data.staff.fullName}, their phones and passkey. They can't check in any more. Their {data.summary.totalCheckIns + data.summary.totalCheckOuts} attendance records stay in reports, marked "(deleted)". This can't be undone.
+                                    </p>
+                                    {!deleteOpen ? (
+                                        <button type="button" className="ui-btn-outline text-rose-700! border-rose-200! mt-3" onClick={() => setDeleteOpen(true)}>
+                                            <Trash2 className="w-4 h-4" /> Delete staff
+                                        </button>
+                                    ) : (
+                                        <div className="mt-3 space-y-2">
+                                            <label className="text-[13px] font-semibold text-ink block">Type <span className="font-mono">{data.staff.employeeCode}</span> to confirm</label>
+                                            <input className="ui-input" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} autoComplete="off" />
+                                            <div className="flex gap-2">
+                                                <button type="button" className="ui-btn bg-rose-600 text-white hover:bg-rose-700" disabled={!deleteReady || deleting} onClick={deleteStaff}>
+                                                    <Trash2 className="w-4 h-4" /> {deleting ? 'Deleting…' : 'Delete permanently'}
+                                                </button>
+                                                <button type="button" className="ui-btn-outline" onClick={() => { setDeleteOpen(false); setDeleteText(''); }}>Cancel</button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </section>
+                            )}
                         </>
                     )}
                 </div>
